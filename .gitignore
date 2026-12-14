@@ -1,0 +1,21 @@
+# 安裝後才產生的東西（很大，或只屬於你自己的電腦）
+.venv/
+models/
+.kb-cache/
+.cli-work/
+
+# 個人設定與紀錄（可能含你的簡報路徑、資料夾名稱、口述內容）
+settings.json
+voicecue.log
+*.log
+
+# Python 暫存
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.tmp
+
+# 系統檔
+Thumbs.db
+desktop.ini
+.DS_Store

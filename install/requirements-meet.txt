@@ -1,0 +1,3 @@
+# Optional: meeting mode, records what the computer is playing (WASAPI loopback). Pure Python; needs cffi and numpy from core.
+soundcard==0.4.6 \
+    --hash=sha256:ab44b8c1033ac6ec49c5d618ce096dab9b60c7d7a427c92bef15856e5ebb3e09
