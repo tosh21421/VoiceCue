@@ -265,7 +265,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.s = settings
         self.skills_dir = skills_dir or skill_mod.SKILLS_DIR
-        self.setWindowTitle("簡報語音補充小幫手 — 設定")
+        self.setWindowTitle("講了就幫你 — 設定")
         self.setMinimumSize(640, 560)
         self.resize(700, 720)
         self.setAcceptDrops(True)
@@ -439,7 +439,8 @@ class SettingsDialog(QDialog):
             lab.setTextFormat(Qt.RichText)
             f.addRow(title, lab)
         sk, f = _card("技能", "技能是放在程式資料夾 skills 裡的說明檔（格式跟 Claude Code 的 SKILL.md 一樣）。"
-                              "說出技能的觸發詞就套用這一次；說「不用技能」就不套。")
+                              "說出技能的觸發詞就套用這一次；說「不用技能」就不套。"
+                              "別人給的技能可以按「匯入技能」複製進來，或把整個資料夾加到下面的「其他技能資料夾」直接讀。")
         self.default_skill = QComboBox()
         f.addRow("平常套用", self.default_skill)
         self.skill_info = QLabel()
@@ -452,8 +453,23 @@ class SettingsDialog(QDialog):
         open_btn.clicked.connect(self._open_skills)
         reload_btn = QPushButton("重新讀取")
         reload_btn.clicked.connect(lambda: self._load_skills(self.default_skill.currentData()))
-        row.addWidget(open_btn); row.addWidget(reload_btn); row.addStretch(1)
+        imp_dir = QPushButton("匯入技能資料夾…")
+        imp_dir.setToolTip("選一個有 SKILL.md 的資料夾，或裝了好幾個技能的資料夾。只複製 .md 檔進 skills。")
+        imp_dir.clicked.connect(self._import_skill_dir)
+        imp_file = QPushButton("匯入 zip／md…")
+        imp_file.setToolTip("選一個 .zip（裡面有 SKILL.md）或一份 .md。只複製 .md 檔進 skills。")
+        imp_file.clicked.connect(self._import_skill_file)
+        row.addWidget(open_btn); row.addWidget(reload_btn); row.addWidget(imp_dir); row.addWidget(imp_file); row.addStretch(1)
         f.addRow(row)
+        self.skill_dirs = FolderList(getattr(settings, "skill_dirs", []) or [])
+        self.skill_dirs.setMinimumHeight(60)
+        self.skill_dirs.setToolTip("例如團隊共用的技能資料夾，或 Claude Code 的技能資料夾。程式直接讀，不搬檔；可以把資料夾拖進來。")
+        sd_btns = QVBoxLayout()
+        sd_add = QPushButton("加資料夾…"); sd_add.clicked.connect(self._add_skill_dir)
+        sd_rm = QPushButton("移除"); sd_rm.clicked.connect(self._remove_skill_dirs)
+        sd_btns.addWidget(sd_add); sd_btns.addWidget(sd_rm); sd_btns.addStretch(1)
+        sd_row = QHBoxLayout(); sd_row.addWidget(self.skill_dirs, 1); sd_row.addLayout(sd_btns)
+        f.addRow("其他技能資料夾", sd_row)
         self._load_skills(settings.default_skill)
         self.style_tab = _page(st, sk, note, ex)
         tabs.addTab(self.style_tab, "風格與技能")
@@ -699,7 +715,8 @@ class SettingsDialog(QDialog):
         QMessageBox.information(self, "已清除", "已刪除這台電腦上存的所有金鑰。")
 
     def _load_skills(self, keep: str = "") -> None:
-        found, problems = skill_mod.load_skills(self.skills_dir)
+        extra = self.skill_dirs.folders() if hasattr(self, "skill_dirs") else []
+        found, problems = skill_mod.load_skills(self.skills_dir, extra)
         self.skills = found
         self.default_skill.clear()
         self.default_skill.addItem("（不用，只在說出觸發詞時套用）", "")
@@ -714,6 +731,8 @@ class SettingsDialog(QDialog):
             for sk in found:
                 trig = "、".join(f"「{t}」" for t in sk.triggers[:4])
                 desc = f"：{sk.description}" if sk.description else ""
+                if sk.source and os.path.normpath(sk.source) != os.path.normpath(str(self.skills_dir)):
+                    desc += f"（來自 {os.path.basename(sk.source.rstrip(os.sep)) or sk.source}）"
                 rows.append(f"<b>{_esc(sk.name)}</b>{_esc(desc)}<br><span style='color:#666'>說 {_esc(trig)}</span>")
             text = "<br>".join(rows)
         else:
@@ -721,6 +740,38 @@ class SettingsDialog(QDialog):
         if problems:
             text += "<br><span style='color:#b3261e'>讀不了：" + _esc("；".join(problems)) + "</span>"
         self.skill_info.setText(text)
+
+    def _add_skill_dir(self) -> None:
+        path = QFileDialog.getExistingDirectory(self, "選擇技能資料夾")
+        if path and self.skill_dirs.add_folder(path):
+            self._load_skills(self.default_skill.currentData())
+
+    def _remove_skill_dirs(self) -> None:
+        for it in self.skill_dirs.selectedItems():
+            self.skill_dirs.takeItem(self.skill_dirs.row(it))
+        self._load_skills(self.default_skill.currentData())
+
+    def _import_skill_dir(self) -> None:
+        path = QFileDialog.getExistingDirectory(self, "選擇要匯入的技能資料夾")
+        if path:
+            self.import_skill_from(path)
+
+    def _import_skill_file(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "選擇要匯入的技能", "", "技能 (*.zip *.md)")
+        if path:
+            self.import_skill_from(path)
+
+    def import_skill_from(self, path: str, quiet: bool = False) -> tuple[list, list]:
+        names, problems = skill_mod.import_skills(path, self.skills_dir)
+        self._load_skills(self.default_skill.currentData())
+        self.last_import = (names, problems)
+        if not quiet:
+            msg = ("匯入了：" + "、".join(names)) if names else "沒有匯入任何技能。"
+            if problems:
+                msg += "\n\n" + "\n".join(problems)
+            msg += "\n\n只複製了 .md 檔；技能裡的程式或指令檔不會複製，也不會執行。"
+            QMessageBox.information(self, "匯入技能", msg)
+        return names, problems
 
     def _open_skills(self) -> None:
         os.makedirs(self.skills_dir, exist_ok=True)
@@ -760,6 +811,7 @@ class SettingsDialog(QDialog):
         s.reply_style = self.reply_style.currentData()
         s.style_note = self.style_note.toPlainText().strip()[:NOTE_LIMIT]
         s.default_skill = self.default_skill.currentData() or ""
+        s.skill_dirs = self.skill_dirs.folders()
         s.bar_transparency = self.bar_transparency.value()
         s.bar_start_hidden = self.bar_hidden_start.isChecked()
         s.cu_enabled = self.cu_enabled.isChecked()

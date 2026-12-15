@@ -255,7 +255,7 @@ def main(argv=None) -> int:
     args, _unknown = ap.parse_known_args(argv)
 
     say("=" * 64)
-    say(" 簡報語音補充小幫手：安裝檢查")
+    say(" 講了就幫你：安裝檢查")
     say("=" * 64)
     v = sys.version_info[:2]
     if not (PY_OK[0] <= v <= PY_OK[1]):

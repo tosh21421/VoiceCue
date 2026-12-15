@@ -77,6 +77,7 @@ class Settings:
     reply_style: str = "auto"       # auto（看你說的話）/ bullets（一律條列）/ spoken（一律口語）
     style_note: str = ""            # 自訂說話方式，例如「語氣輕鬆，像跟同事解釋」
     default_skill: str = ""         # 預設技能的名字（skills/ 資料夾）；空字串 = 不用
+    skill_dirs: list = field(default_factory=list)  # 其他技能資料夾（1.0.1），直接讀、不搬檔
 
     # 簡報（.pptx / .pdf / .docx；欄位名稱沿用 v0.1）
     pptx_path: str = ""
@@ -145,6 +146,9 @@ class Settings:
         if not isinstance(s.kb_folders, list):
             s.kb_folders = [str(s.kb_folders)] if s.kb_folders else []
         s.kb_folders = [str(f) for f in s.kb_folders if f]
+        if not isinstance(s.skill_dirs, list):
+            s.skill_dirs = [str(s.skill_dirs)] if s.skill_dirs else []
+        s.skill_dirs = [str(f) for f in s.skill_dirs if f]
         s.meet_interval = min(60, max(8, int(s.meet_interval or 15)))
         s.meet_quiet_seconds = min(10.0, max(1.0, float(s.meet_quiet_seconds or 3)))
         if not isinstance(s.meet_panel_geom, list):

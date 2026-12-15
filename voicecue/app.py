@@ -74,7 +74,7 @@ class Controller:
         self.bar.set_shot_state(self.s.send_screenshot, self._hotkey_label(self.s.hotkey_toggle_shot))
         self.frame = ScreenFrame()
         self.tray = None
-        self.skills, self.skill_problems = skill_mod.load_skills()
+        self.skills, self.skill_problems = skill_mod.load_skills(extra=self.s.skill_dirs)
         self.deck = None
         self.stt = None
         self.stt_ready = False
@@ -169,7 +169,7 @@ class Controller:
         p.drawRect(22, 48, 20, 4)
         p.end()
         self.tray = QSystemTrayIcon(QIcon(pm))
-        self.tray.setToolTip("簡報語音補充小幫手（點一下顯示／隱藏控制條）")
+        self.tray.setToolTip("講了就幫你（點一下顯示／隱藏控制條）")
         menu = QMenu()
         self._act_bar = QAction("顯示控制條", menu)
         self._act_bar.triggered.connect(lambda: self.set_bar_visible(not self.bar.isVisible()))
@@ -209,7 +209,7 @@ class Controller:
         hint = f"控制條藏起來了，按 {self._hotkey_label(self.s.hotkey_toggle_bar)}"
         if self.tray is not None:
             hint += " 或點工作列右下角的圖示叫回來"
-            self.tray.showMessage("簡報語音補充小幫手", hint, QSystemTrayIcon.Information, 3000)
+            self.tray.showMessage("講了就幫你", hint, QSystemTrayIcon.Information, 3000)
         log.info(hint)
 
     def set_screenshot(self, on: bool):
@@ -876,7 +876,7 @@ class Controller:
         old_kb = list(self.s.kb_folders)
         dlg = SettingsDialog(self.s, screens, mics)
         if dlg.exec():
-            self.skills, self.skill_problems = skill_mod.load_skills()
+            self.skills, self.skill_problems = skill_mod.load_skills(extra=self.s.skill_dirs)
             self.bar.set_bar_transparency(self.s.bar_transparency)
             self.bar.set_shot_state(self.s.send_screenshot, self._hotkey_label(self.s.hotkey_toggle_shot))
             if self.tray is not None:
@@ -925,7 +925,7 @@ def main():
     _setup_logging()
     app = QApplication(sys.argv)
     app.setQuitOnLastWindowClosed(False)
-    app.setApplicationName("簡報語音補充小幫手")
+    app.setApplicationName("講了就幫你")
     try:
         c = Controller(app)
         c.start()

@@ -1,14 +1,27 @@
-# VoiceCue (簡報語音補充小幫手)
+# VoiceCue (講了就幫你)
 
-**Language:** English ｜ [繁體中文](README.zh-TW.md)　·　**Version:** 1.0.0
+**Language:** English ｜ [繁體中文](README.zh-TW.md)　·　**Version:** 1.0.1
 
-In the middle of a talk, hold **F8** and say "add more detail to the top-right part". A translucent gray box appears over that part of the slide, shows "adding notes…", and then streams a short explanation into the box line by line. The audience can see it, and you never leave the slideshow.
+**Hold a hotkey, say one sentence, and it adds the information right next to you, or does the task for you.**
+
+It started as a presentation helper: in the middle of a talk you hold F8, say "explain the top right", and notes appear on that spot. The same loop (hold and speak → a brain handles it → the result shows up next to you) also works for meetings, questions about whatever is on your screen, working in Excel, searching your own files and plugging in skills. Its Chinese name, 講了就幫你, means roughly "say it and it's done".
 
 > **Language note:** the interface, the voice commands and the generated notes are currently in **Mandarin Chinese** (speech recognition is set to Chinese; English technical terms inside a Chinese sentence are fine). Labels in this README are given in English with the on-screen Chinese text in brackets, e.g. **Meeting** (「會議」).
 
-![Demo](docs/preview.png)
+## What you can use it for
 
-*Demo screen. The slide content is made up.*
+![What you can use it for](docs/en/uses.png)
+
+| Use | What you do | What it does |
+|---|---|---|
+| **Presenting** | During a slideshow, hold F8 and say "explain the top right" | A gray box marks that part of the slide, then fills in notes. See [Example 1: presenting](#example-1-presenting) |
+| **Meetings** | Click **Meeting** (「會議」) on the control bar | Listens to what the PC is playing and explains technical terms in plain words; when someone asks you something, press Ctrl+F8 and it drafts an answer. See [Meeting notes](#meeting-notes) |
+| **Ask about your screen** | Turn screenshots on (Shift+F8), hold F8 and ask "what is this page about?" or "how do I fix this error?" | Sends a screenshot of the whole screen to the brain and writes the answer on screen. No slideshow needed: web pages, code and reports work too |
+| **Work in Excel** | With computer-use mode on, say "sum column B and make a bar chart" | Lists the steps first and acts only after you press **Start**; you can stop it at any time. Claude only. **Not yet tested end to end on a real Windows PC with Excel**; see [computer-use mode](#computer-use-mode-not-installed-or-enabled-by-default) |
+| **Search your own files** | Add folders in settings, then say "search my folders for water use" | Checks your documents, code and spreadsheets first, then the web, and names the source files |
+| **Add skills** | Write a habit down as a `SKILL.md`, or import one someone else wrote | Say its trigger word and it answers the way the skill says. See [Skills](#skills-write-your-own-or-import-others) |
+
+*All pictures are demos with made-up content. The app's own buttons and status text are in Chinese; the slide text and notes in the English pictures are translated for this README.*
 
 ## Features
 
@@ -25,13 +38,14 @@ In the middle of a talk, hold **F8** and say "add more detail to the top-right p
 | Cites sources | Notes found in your folders name the file; notes found online name the website |
 | Spoken or bullet style | Say "summarize" for a short spoken-style paragraph or "bullet points" for a list; or fix one style in settings, or write your own |
 | Skills | `SKILL.md` files in `skills/` (same format as Claude Code skills). Say a trigger word to apply one, or set one as the default |
+| Import other people's skills (1.0.1) | In settings, use **Import skill folder…** or **Import zip / md…**, or add whole folders (a team share, Claude Code's skills) under **Other skill folders** to read them in place. Text only: nothing is ever executed |
 | Screenshot switch + red frame | Whether to send a screenshot of the projected screen — **off by default**. Toggle with the **Screenshot** button (「截圖」) or Shift+F8; while it is on, a thin red outline shows on the projected screen when you hold F8 (can be turned off) |
 | Shows the model in use | The control bar shows which "brain" is actually answering, e.g. cloud · Claude, local · Ollama, cloud · OpenAI |
 | computer-use mode (off by default) | Say "sort these numbers and make a chart": Claude lists a plan, you press **Start**, and it operates the mouse and keyboard with a progress bar and a red **Stop** button. Claude only |
 | Meeting notes | While others talk: listens to what the PC is playing (**not your microphone**) and every 15 s lists new technical terms with a one-line plain explanation. When someone asks you a question, press Ctrl+F8; it stops after ~3 s of silence (or press again) and shows "Question / You could answer" |
 | Hideable control bar | Hide it with the **Hide** button or Ctrl+F9, bring it back with Ctrl+F9 or the tray icon; it has its own transparency, separate from the gray box |
 
-![Folder search and settings](docs/folder-search.png)
+![Folder search and settings](docs/en/folder-search.png)
 
 ## Requirements
 
@@ -59,7 +73,11 @@ In the middle of a talk, hold **F8** and say "add more detail to the top-right p
 
 To change what is installed, double-click `setup-again.bat`. If something goes wrong, run `start.bat debug` to keep a console window open with the error messages.
 
-## How to use
+## Example 1: presenting
+
+In the middle of a talk, hold **F8** and say "add more detail to the top-right part". A translucent gray box appears over that part of the slide, shows "adding notes…", and then streams a short explanation into the box line by line. The audience can see it, and you never leave the slideshow.
+
+![Presenting demo](docs/en/presentation.png)
 
 1. Click **⚙** on the control bar to open settings: choose the brain, the slide file (or drag it onto the control bar), and the screen you project on.
 2. Start your slideshow.
@@ -83,9 +101,9 @@ To change what is installed, double-click `setup-again.bat`. If something goes w
 
 All hotkeys can be changed in settings.
 
-![Control bar](docs/controlbar.png)
+![Control bar](docs/en/controlbar.png)
 
-## Skills
+## Skills: write your own, or import others
 
 A skill is a short instruction for the brain, stored at `skills/<name>/SKILL.md`:
 
@@ -101,7 +119,27 @@ Tell the brain how to answer here...
 
 Copy `skills/_範本/SKILL.md` (the template) and edit it, then press **Reload** (「重新讀取」) under **Style & skills** (「風格與技能」) in settings. The bundled skills and the template are written in Chinese; see [`skills/README.md`](skills/README.md) for the full format.
 
-![features](docs/v0.6.png)
+### The skill interface: importing other people's skills (1.0.1)
+
+Skills are how you extend the app without touching its code: you hand it a written-down way of doing something. There are three ways in:
+
+1. **Import a copy**: Settings → **Style & skills** (「風格與技能」) → **Import skill folder…** (「匯入技能資料夾…」) or **Import zip / md…** (「匯入 zip／md…」). It accepts one skill, a pack (several folders, each with a `SKILL.md`), a zip, or a single .md file. They are copied into the app's `skills/`; a name clash gets " (2)" added.
+2. **Read another folder in place**: on the same page, add folders under **Other skill folders** (「其他技能資料夾」), for example a team share or Claude Code's skills folder. Nothing is copied; press **Reload** after changes there. If two skills share a name, the one in the app's own `skills/` wins.
+3. **Check that a skill is written correctly** (for skill authors and AI agents):
+
+   ```
+   .venv\Scripts\python -m voicecue --check-skills [other folders…]
+   ```
+
+   It lists every skill found, its trigger words, and any problems.
+
+Compatibility rules:
+- Like Claude Code's `SKILL.md`, it uses `name` and `description`; this app also reads `triggers` and `style`. Other fields (e.g. `allowed-tools`) are ignored.
+- A skill without `triggers` is applied when you say its name, or set it as the default in settings.
+- Only the first 2000 characters of the body are used.
+- **Text only, nothing is executed.** Import copies only .md files; scripts or programs that come with a skill are neither copied nor run.
+
+![Screenshot switch and skill settings](docs/en/screenshot-skills.png)
 
 ## Meeting notes
 
@@ -117,9 +155,9 @@ Good to know:
 - By default the window asks Windows to hide it from screen sharing, recordings and screenshots (Windows 10 2004 or later). This has not been tested in Teams; check with a colleague the first time.
 - To screenshot it or let others see it, click **🔒 Hidden from capture** (「截圖看不到」) in its title bar to switch to **📷 Visible** (「截圖看得到」). It takes effect at once and is remembered.
 
-![meeting notes](docs/v0.8.png)
+![Meeting notes](docs/en/meeting.png)
 
-![Capture button](docs/v0.8.2.png)
+![Capture button](docs/en/capture-button.png)
 
 ## computer-use mode (not installed or enabled by default)
 
@@ -136,10 +174,11 @@ Good to know:
 - **A screenshot of the whole screen** is sent to Anthropic at every step; close anything confidential first.
 - Each step is one Claude call, so it costs more and is slower than a normal supplement. Settings can cap the number of steps and minutes.
 - Claude is told not to send email, pay, delete files, type passwords, change system settings or install software. That is an instruction, not a hard block — stay at the computer while it works.
+- The flow and screens of this mode were tested in the development environment but **have not yet been fully tested on a real Windows PC with Excel**. Try it on an unimportant file first.
 
-![features](docs/v0.7.png)
+![computer-use mode](docs/en/computer-use.png)
 
-![revise plan](docs/v0.8.1.png)
+![Revising the plan](docs/en/cu-revise.png)
 
 ## For AI agents (Claude Code, Copilot, etc.)
 
@@ -185,6 +224,7 @@ The slides and documents used by the tests are made-up examples.
 
 ## Version history
 
+- **1.0.1** (2026-12-15): Chinese name changed to 講了就幫你 (the English name stays VoiceCue); skill interface: import skills (folder, pack, zip, md), read **Other skill folders** in place, `--check-skills` command; README now has "What you can use it for", with a separate set of pictures for English and Chinese.
 - **1.0.0** (2026-12-14): first public release. Everything in this README is included. It was developed privately as v0.1 to v0.8.2 before going public.
 
 ## License
