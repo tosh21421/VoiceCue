@@ -11,6 +11,7 @@ from PySide6.QtGui import QAction, QColor, QIcon, QPainter, QPixmap
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from . import __version__, capture, config, planner
+from . import kb_summary
 from . import skills as skill_mod
 from . import style as reply_style
 from .brain import BrainRequest, ClaudeBrain, DemoBrain, LocalBrain
@@ -34,6 +35,8 @@ class Bridge(QObject):
     brainEvent = Signal(int, str, object)
     deckLoaded = Signal(object, str)
     kbIndexed = Signal(int, str)
+    kbChanged = Signal(str)           # 背景發現資料夾有檔案改過（說明文字）
+    summaryDone = Signal(str)         # AI 摘要做完或停下來（說明文字；空字串 = 正常做完）
     modelSeen = Signal(str)           # 大腦回報實際用到的模型
     modelInfo = Signal(str, str)      # 控制條上的模型那一行（文字、說明）
 
@@ -90,6 +93,17 @@ class Controller:
         self.kb_ready = threading.Event()
         self.kb_ready.set()
         self.kb_gen = 0
+        self.summary_store = kb_summary.SummaryStore(cache_dir_for(config.APP_DIR))
+        self.kb.summary_lookup = self.summary_store.get
+        self.summary_cancel = threading.Event()
+        self.summary_running = False
+        self.summary_session_done = 0       # 這次開程式已經補了幾個檔的摘要
+        self.summary_skip_session = False   # 這次開程式先不做摘要（確認視窗按了「這次先不要」）
+        self.summary_failed = ""            # 上次停下來的原因（同一次開程式不一直重試）
+        self.summary_box = None             # 正在問「要不要寫摘要」的視窗
+        self.started = False
+        self.last_scan = 0.0
+        self.rescan_timer = QTimer(); self.rescan_timer.timeout.connect(self.check_kb_changes)
         self.fuse = QTimer(); self.fuse.setSingleShot(True); self.fuse.timeout.connect(self._fuse_blown)
         self.actual_model: dict = {}        # (大腦, 設定的模型/網址) → 實際回答的模型
         self.local_probe: dict = {}         # 本機伺服器網址 → 問到的資訊
@@ -101,6 +115,8 @@ class Controller:
         b.brainEvent.connect(self.on_brain_event)
         b.deckLoaded.connect(self.on_deck_loaded)
         b.kbIndexed.connect(self.on_kb_indexed)
+        b.kbChanged.connect(self.on_kb_changed)
+        b.summaryDone.connect(self.on_summary_done)
         b.modelSeen.connect(self.on_model_seen)
         b.modelInfo.connect(self.bar.set_model)
         self.bar.pathsDropped.connect(self.on_paths_dropped)
@@ -131,6 +147,7 @@ class Controller:
 
     # ------------------------------------------------------------ 啟動
     def start(self):
+        self.started = True
         self._place_bar()
         self._make_tray()
         if self.s.bar_start_hidden and self.tray is not None:
@@ -145,6 +162,7 @@ class Controller:
         self.load_stt()
         self.load_deck()
         self.index_kb()
+        self.apply_rescan()
         self.start_hotkeys()
         self.refresh_model_label(probe=True)
 
@@ -357,6 +375,171 @@ class Controller:
     def on_kb_indexed(self, gen: int, msg: str):
         if gen == self.kb_gen:
             self.bar.set_status(msg)
+            QTimer.singleShot(1500, self.maybe_summarize)
+
+    # ---------- 1.1.0：檔案改了自動重讀 ----------
+    def apply_rescan(self):
+        mins = max(0, int(self.s.kb_rescan_minutes or 0))
+        if mins:
+            self.rescan_timer.start(mins * 60 * 1000)
+        else:
+            self.rescan_timer.stop()
+
+    def check_kb_changes(self):
+        """背景看一下資料夾：只比檔名、大小、修改時間；有改過才重建（沒改過的檔直接用快取，不重讀）。"""
+        if not self.s.kb_folders or not self.kb_ready.is_set():
+            return
+        self.last_scan = time.monotonic()
+        folders = list(self.s.kb_folders)
+
+        def work():
+            try:
+                a, c, r = self.kb.changes(folders)
+            except Exception as e:
+                log.warning("檢查資料夾失敗：%s", e)
+                return
+            if a or c or r:
+                parts = [f"新增 {a}" if a else "", f"改過 {c}" if c else "", f"刪掉 {r}" if r else ""]
+                msg = "資料夾有檔案變動（" + "、".join(p for p in parts if p) + " 個），重讀改過的檔…"
+                log.info(msg)
+                self.bridge.kbChanged.emit(msg)
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_kb_changed(self, msg: str):
+        if self.kb_ready.is_set():
+            self.bar.set_status(msg)
+            self.index_kb()
+
+    # ---------- 1.1.0：AI 一句話摘要 ----------
+    def summary_model_text(self) -> str:
+        from . import modelinfo
+        info = self.local_probe.get(self.s.local_url) if self.s.brain == "local" else None
+        return modelinfo.label_from_settings(self.s, info.get("server", "") if info else "",
+                                             self.actual_model.get(self._model_key(), ""))
+
+    def summary_is_local(self) -> bool:
+        from . import modelinfo
+        return self.s.brain == "local" and modelinfo.where_text(self.s.local_url) == "本機"
+
+    def maybe_summarize(self, ask: bool = True):
+        """索引好了之後：有開 AI 摘要、有還沒寫摘要的檔，就用目前的大腦在背景補。"""
+        s = self.s
+        if (not self.started or not s.kb_summary_enabled or self.summary_running or self.summary_skip_session
+                or self.summary_failed or self.summary_box is not None or not s.kb_folders
+                or not self.kb_ready.is_set()):
+            return
+        room = max(0, int(s.kb_summary_max_files or 0) - self.summary_session_done)
+        items = kb_summary.pending(self.kb, self.summary_store)
+        if not items:
+            return
+        if s.brain == "demo":
+            self.bar.set_status("示範模式不寫 AI 摘要（設定選了真的大腦才會寫）")
+            return
+        if not room:
+            log.info("這次開程式的 AI 摘要已達上限，還有 %d 個檔下次再補", len(items))
+            return
+        if self.make_brain(quiet=True) is None:
+            return
+        todo = items[:room]
+        if s.kb_summary_confirmed:
+            self.start_summary(self.make_brain(quiet=True), todo, len(items))
+        elif ask:
+            self.confirm_summary(len(items), len(todo))
+
+    def confirm_summary(self, total: int, now: int):
+        """第一次送檔案內容前問一次（不擋住其他操作；回答後才開始）。"""
+        from PySide6.QtWidgets import QCheckBox
+        model = self.summary_model_text()
+        if self.summary_is_local():
+            where = "用的是你電腦上的本機模型，檔案內容不會離開這台電腦。"
+        else:
+            where = ("用的是雲端模型：每個檔開頭約 1200 字會送到那家服務。"
+                     "資料夾裡有機密資料的話，建議改用本機模型，或按「關掉 AI 摘要」。")
+        more = f"這次先寫前 {now} 個，其餘下次開程式再補。" if now < total else ""
+        box = QMessageBox()              # 不掛在控制條底下：控制條是深色樣式，掛上去字會看不清楚
+        box.setWindowFlag(Qt.WindowStaysOnTopHint, True)
+        box.setWindowTitle("AI 一句話摘要")
+        box.setIcon(QMessageBox.Question)
+        box.setText(f"要請 AI 替資料夾裡的 {total} 個檔各寫一句摘要嗎？")
+        box.setInformativeText("\n".join(x for x in (f"模型：{model}", where, more,
+                                                    "之後只補新增或改過的檔。摘要只存在你電腦的 .kb-cache 資料夾。") if x))
+        cb = QCheckBox("以後不用問（設定裡隨時可以關掉 AI 摘要）")
+        box.setCheckBox(cb)
+        go = box.addButton("寫摘要", QMessageBox.AcceptRole)
+        box.addButton("這次先不要", QMessageBox.RejectRole)
+        off = box.addButton("關掉 AI 摘要", QMessageBox.DestructiveRole)
+        box.setWindowModality(Qt.NonModal)
+
+        def answered(btn):
+            self.summary_box_closing = box   # 按鈕還在處理中：先留著參照，不然視窗會在自己的訊號裡被刪掉而當掉
+            self.summary_box = None
+            box.hide()
+            if btn is go:
+                self.answer_summary("go", cb.isChecked())
+            elif btn is off:
+                self.answer_summary("off")
+            else:
+                self.answer_summary("later")
+        box.buttonClicked.connect(answered)
+        self.summary_box = box
+        box.show()
+
+    def answer_summary(self, choice: str, remember: bool = False):
+        s = self.s
+        if choice == "off":
+            s.kb_summary_enabled = False
+            s.save()
+            self.bar.set_status("已關掉 AI 摘要（設定裡可以再打開）")
+            return
+        if choice != "go":
+            self.summary_skip_session = True
+            self.bar.set_status("這次先不寫 AI 摘要")
+            return
+        if remember:
+            s.kb_summary_confirmed = True
+            s.save()
+        items = kb_summary.pending(self.kb, self.summary_store)
+        room = max(0, int(s.kb_summary_max_files or 0) - self.summary_session_done)
+        brain = self.make_brain(quiet=True)
+        if items and room and brain is not None and not self.summary_running:
+            self.start_summary(brain, items[:room], len(items))
+
+    def start_summary(self, brain, items: list, total: int):
+        self.summary_running = True
+        self.summary_cancel = threading.Event()
+        cancel = self.summary_cancel
+        model = self.summary_model_text()
+        log.info("AI 摘要開始：%d 個檔（還沒寫的共 %d 個），模型：%s", len(items), total, model)
+        emit = self.bridge.status.emit
+
+        def work():
+            emit(f"AI 摘要 0/{len(items)}…（設定裡可以關掉）")
+            done, err = kb_summary.summarize(
+                self.kb, self.summary_store, brain, items, cancel,
+                progress=lambda n, t: emit(f"AI 摘要 {n}/{t}…（設定裡可以關掉）"), model=model)
+            self.summary_session_done += len(items) if not err else done
+            if cancel.is_set():
+                self.bridge.summaryDone.emit("cancel")
+            elif err:
+                self.bridge.summaryDone.emit(f"AI 摘要停下來了：{err}（已寫好 {done} 個）")
+            else:
+                self.bridge.summaryDone.emit(f"AI 摘要好了：{done} 個檔")
+        threading.Thread(target=work, daemon=True).start()
+
+    def on_summary_done(self, msg: str):
+        self.summary_running = False
+        if msg == "cancel":
+            self.bar.set_status("AI 摘要已停止")
+            return
+        if msg.startswith("AI 摘要停下來"):
+            self.summary_failed = msg
+        log.info(msg)
+        self.bar.set_status(msg + "，更新索引…")
+        self.index_kb()          # 讓摘要搜得到、目錄裡看得到（沒改過的檔走快取，很快）
+
+    def stop_summary(self):
+        if self.summary_running:
+            self.summary_cancel.set()
 
     def on_paths_dropped(self, paths: list):
         """拖到控制條上的檔案／資料夾。"""
@@ -694,13 +877,22 @@ class Controller:
                     if not ready:
                         log.info("資料夾索引還沒好，先用目前有的")
                     t = time.perf_counter()
-                    q = self.folder_query(brain, text, region, page, shot, cancel, emit)
+                    if getattr(intent, "overview", False):
+                        q = clean_query(text)          # 問資料夾有什麼：不用先挑關鍵詞，直接看目錄
+                    else:
+                        q = self.folder_query(brain, text, region, page, shot, cancel, emit)
                     if cancel.is_set():
                         return
                     req.sources = self.kb.search(q, intent.folder_names or None, k=5) if q else []
-                    log.info("資料夾搜尋 %r：%d 段，%.2f 秒 %s", q, len(req.sources), time.perf_counter() - t,
-                             [f"{h.name}/{h.where}/{h.score:.1f}" for h in req.sources])
-                    emit("status", self.folder_note(q, req.sources, ready) + ("，接著上網找…" if req.web else ""))
+                    if getattr(intent, "overview", False) or not req.sources:
+                        req.folder_map = self.kb.folder_map(intent.folder_names or None, query=q, max_chars=3000)
+                    log.info("資料夾搜尋 %r：%d 段，附目錄 %d 字，%.2f 秒 %s", q, len(req.sources), len(req.folder_map),
+                             time.perf_counter() - t, [f"{h.name}/{h.where}/{h.score:.1f}" for h in req.sources])
+                    emit("status", self.folder_note(q, req.sources, ready, req.folder_map,
+                                                    getattr(intent, "overview", False))
+                         + ("，接著上網找…" if req.web else ""))
+                    if self.s.kb_rescan_minutes and time.monotonic() - self.last_scan > 30:
+                        self.check_kb_changes()        # 順便在背景看一下有沒有改過的檔（下一題就用新的）
                 elif req.web:
                     emit("status", "準備上網搜尋…")
                 if cancel.is_set():
@@ -741,17 +933,19 @@ class Controller:
         if getattr(brain, "supports_web", False):     # 本機 Claude CLI／Claude API
             emit("status", "正在看畫面，決定要查什麼…")
             last_ctx = self.slide_context(self.last_slide, region)
-            kw = self.ask_keywords(brain, text, region, last_ctx, shot, cancel)
+            kw = self.ask_keywords(brain, text, region, last_ctx, shot, cancel,
+                                   self.kb.folder_map(query=q, max_chars=1500))
             log.info("請模型挑的搜尋關鍵詞：%r", kw)
             if kw:
                 return f"{q} {kw}".strip()
         ctx = self.slide_context(self.last_slide, region)
         return f"{q} {ctx}".strip()
 
-    def ask_keywords(self, brain, text, region, ctx, shot, cancel) -> str:
+    def ask_keywords(self, brain, text, region, ctx, shot, cancel, folder_map: str = "") -> str:
         got: list[str] = []
         req = BrainRequest(text, region.label if region else None, None, shot, self.deck,
-                           prompt_override=keyword_prompt(text, region.label if region else None, ctx, bool(shot)))
+                           prompt_override=keyword_prompt(text, region.label if region else None, ctx, bool(shot),
+                                                          folder_map))
         try:
             brain.generate(req, lambda k, d: got.append(d) if k == "text" and isinstance(d, str) else None, cancel)
         except Exception:
@@ -760,9 +954,14 @@ class Controller:
         line = " ".join("".join(got).split())
         return line.lstrip("#-* ").strip()[:80]
 
-    def folder_note(self, q: str, hits, ready: bool) -> str:
+    def folder_note(self, q: str, hits, ready: bool, folder_map: str = "", overview: bool = False) -> str:
+        if overview and folder_map:
+            n = len(self.kb.files)
+            return f"看資料夾目錄（{n} 個檔）" + (f"，另外找到 {len(hits)} 段" if hits else "")
         if hits:
             return f"資料夾找到 {len(hits)} 段"
+        if folder_map:
+            return "關鍵字沒找到，改請大腦看資料夾目錄"
         if not self.kb.chunks:
             if not ready:
                 return "資料夾還在建索引，這次沒查到；等控制條顯示「索引好了」再問一次"
@@ -874,6 +1073,7 @@ class Controller:
         old = (self.s.stt_backend, self.s.stt_model, self.s.stt_device, self.s.hotwords, self.s.auto_hotwords,
                self.s.pptx_path, self.s.brain, self.s.cli_command, self.s.cli_model)
         old_kb = list(self.s.kb_folders)
+        old_summary = (self.s.kb_summary_enabled, self.s.brain)
         dlg = SettingsDialog(self.s, screens, mics)
         if dlg.exec():
             self.skills, self.skill_problems = skill_mod.load_skills(extra=self.s.skill_dirs)
@@ -893,6 +1093,14 @@ class Controller:
                 self.load_deck()
             if old_kb != list(self.s.kb_folders):
                 self.index_kb()
+            self.apply_rescan()
+            if not self.s.kb_summary_enabled:
+                self.stop_summary()
+            elif old_summary != (self.s.kb_summary_enabled, self.s.brain) or old_kb != list(self.s.kb_folders):
+                self.summary_skip_session = False
+                self.summary_failed = ""
+                if old_kb == list(self.s.kb_folders):
+                    QTimer.singleShot(500, self.maybe_summarize)
             self.refresh_model_label(probe=True)
             self.bar.set_cu_enabled(self.s.cu_enabled)
             if self.tray is not None:
@@ -902,6 +1110,7 @@ class Controller:
 
     def quit(self):
         self.cu.stop("程式關閉")
+        self.stop_summary()
         try:
             self.meeting.stop_all()
             self.meeting.panel.hide_panel()

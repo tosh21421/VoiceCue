@@ -32,7 +32,9 @@ MAX_CSV_CHARS = 6000             # 表格檔多半是數字，只收欄位名稱
 MAX_CHUNKS = 250000              # 整個索引最多幾段（約佔 1～2 GB 記憶體）
 CHUNK = 500
 OVERLAP = 100
-CACHE_VERSION = 2
+CACHE_VERSION = 3                # 1.1.0：多存每個檔的標題和小標（給資料夾目錄用）
+MAP_KEYWORDS = 8                 # 目錄裡每個檔列幾個關鍵詞
+SUMMARY_WHERE = "AI 摘要"
 
 # 先讀「文件和筆記」，再讀程式碼，最後才讀表格；檔案很多時重要的不會被擠掉
 PRIORITY = {".pptx": 0, ".pdf": 0, ".docx": 0, ".md": 0, ".markdown": 0, ".txt": 0, ".ipynb": 0,
@@ -99,6 +101,133 @@ def chunk_text(text: str, size: int = CHUNK, overlap: int = OVERLAP) -> list[str
     return [c for c in out if c]
 
 
+_MD_HEAD = re.compile(r"^\s{0,3}#{1,4}\s+(.+?)\s*#*\s*$", re.M)
+_PY_DEF = re.compile(r"^(?:class|def|async\s+def)\s+([A-Za-z_]\w*)", re.M)
+
+
+def _short(t: str, n: int = 40) -> str:
+    t = " ".join(str(t).split())
+    return t if len(t) <= n else t[:n - 1] + "…"
+
+
+def outline(suffix: str, units) -> tuple[str, list[str]]:
+    """一個檔的「標題」和「小標」：簡報用每張的標題、Word 用標題樣式、Markdown／筆記本用 # 開頭的行、
+    Python 用 class／def 名稱、表格用欄位名稱。看不出來就是空的。units 是 documents.Unit 清單。"""
+    suffix = suffix.lower()
+    heads: list[str] = []
+    title = ""
+    if suffix in (".pptx", ".docx", ".pdf"):
+        for u in units:
+            t = _short(u.title or "")
+            if t and len(t) >= 2 and t not in heads:
+                heads.append(t)
+        title = heads[0] if heads else ""
+    elif suffix in (".md", ".markdown", ".txt", ".ipynb"):
+        for u in units:
+            for m in _MD_HEAD.finditer(u.text):
+                t = _short(m.group(1))
+                if t and t not in heads:
+                    heads.append(t)
+        title = heads[0] if heads else ""
+    elif suffix == ".py":
+        first = units[0].text if units else ""
+        m = re.match(r'\s*(?:#[^\n]*\n\s*)*(?:\"\"\"|\'\'\')\s*([^\n]+)', first)
+        title = _short(m.group(1).strip().strip("\"'").strip()) if m else ""
+        for u in units:
+            for m in _PY_DEF.finditer(u.text):
+                if m.group(1) not in heads:
+                    heads.append(m.group(1))
+    elif suffix == ".csv":
+        first = units[0].text.splitlines()[0] if units and units[0].text else ""
+        title = _short("欄位：" + first, 60) if first else ""
+    if not title and units:
+        line = next((ln.strip() for u in units for ln in u.text.splitlines() if ln.strip()), "")
+        title = _short(line.lstrip("#").strip())
+    if heads and heads[0] == title:
+        heads = heads[1:]
+    return title, heads[:12]
+
+
+@dataclass
+class FileInfo:
+    """資料夾目錄裡的一行：一個檔在講什麼的「索引卡」。"""
+    file: str
+    folder: str
+    sig: str
+    title: str = ""
+    heads: list = field(default_factory=list)
+    keywords: list = field(default_factory=list)
+    summary: str = ""          # AI 一句話摘要（有開才有）
+    cut: bool = False
+
+    @property
+    def name(self) -> str:
+        return re.split(r"[\\/]", self.file.rstrip("\\/"))[-1]
+
+    @property
+    def rel(self) -> str:
+        try:
+            r = os.path.relpath(self.file, self.folder)
+        except ValueError:
+            return self.name
+        base = re.split(r"[\\/]", self.folder.rstrip("\\/"))[-1]
+        return self.name if r == "." else (base + "/" + r.replace("\\", "/"))
+
+
+_CODE_WORDS = {"def", "class", "return", "else", "elif", "if", "int", "str", "self", "import", "from", "for", "not",
+               "none", "true", "false", "try", "except", "with", "as", "lambda", "print", "len", "range", "list",
+               "dict", "float", "bool", "pass", "while", "break", "continue", "yield", "is", "or", "and", "in"}
+
+
+def _keyword_ok(t: str) -> bool:
+    if _CJK.fullmatch(t):
+        return len(t) >= 2 and not any(ch in FUNC_CHARS for ch in t)
+    return (len(t) >= 2 and t not in _CODE_WORDS and not re.fullmatch(r"[\d.\-_/:+]+", t)
+            and not re.fullmatch(r"[0-9a-f]{8,}", t))
+
+
+def pick_keywords(tf: Counter, file_df: Counter, n_files: int, text: str, k: int = MAP_KEYWORDS) -> list[str]:
+    """tf-idf 挑一個檔的關鍵詞。中文是兩字一組，相鄰的會試著接回原詞（例如「咖啡」「啡豆」→「咖啡豆」）。"""
+    cand = []
+    for t, f in tf.items():
+        if not _keyword_ok(t) or (f < 2 and _CJK.fullmatch(t)):   # 中文兩字組只出現一次多半是斷錯的
+            continue
+        cand.append((f * math.log(1 + n_files / max(file_df.get(t, 1), 1)), t))
+    cand.sort(key=lambda x: (-x[0], x[1]))
+    top = [t for _, t in cand[:k * 3]]
+    low = text.lower()
+    words: list[str] = []
+    used: set[str] = set()
+    for t in top:
+        if t in used:
+            continue
+        w = t
+        if _CJK.fullmatch(t):
+            grown = True
+            while grown and len(w) < 8:
+                grown = False
+                for nxt in top:
+                    if nxt not in used and nxt != t and _CJK.fullmatch(nxt) and nxt[0] == w[-1] and low.count(w + nxt[1]) >= 2:
+                        w += nxt[1]
+                        used.add(nxt)
+                        grown = True
+                        break
+                for prv in top:
+                    if prv not in used and prv != t and _CJK.fullmatch(prv) and prv[1] == w[0] and low.count(prv[0] + w) >= 2:
+                        w = prv[0] + w
+                        used.add(prv)
+                        grown = True
+                        break
+        used.add(t)
+        if any(w in x for x in words):
+            continue
+        words = [x for x in words if x not in w]
+        words.append(w)
+        if len(words) >= k:
+            break
+    return words
+
+
 @dataclass
 class Chunk:
     file: str        # 完整路徑
@@ -131,6 +260,10 @@ class KnowledgeBase:
         self.skipped: list[str] = []      # 讀不了的檔（含原因）
         self.limits: list[str] = []       # 碰到上限而沒讀完的說明（不是讀不了）
         self.postings: dict[str, tuple[array, array]] = {}   # 詞 → (第幾段們, 出現次數們)，用 array 省記憶體
+        self.files: dict[str, FileInfo] = {}   # 資料夾目錄：每個讀進來的檔一張索引卡（1.1.0）
+        self.file_ranges: dict[str, tuple[int, int]] = {}   # 檔 → 它的段落在 chunks 裡的範圍
+        self.seen: dict[str, str] = {}         # 上次掃到的每個檔（含讀不了的）→ 大小:修改時間，用來看有沒有改過
+        self.summary_lookup = None             # 有設的話：summary_lookup(路徑, sig) → AI 摘要或 None
         self._lock = threading.Lock()
 
     # ---------- 建索引 ----------
@@ -206,6 +339,9 @@ class KnowledgeBase:
             if len(all_files) >= MAX_FILES:
                 break
         n_files = 0
+        seen: dict[str, str] = {}
+        infos: dict[str, FileInfo] = {}
+        ranges: dict[str, tuple[int, int]] = {}
         for i, (folder, p) in enumerate(all_files):
             if progress:
                 progress(i, len(all_files))
@@ -213,6 +349,7 @@ class KnowledgeBase:
                 st = p.stat()
             except OSError:
                 continue
+            seen[str(p)] = f"{st.st_size}:{int(st.st_mtime)}"
             if st.st_size > MAX_FILE_BYTES:
                 skipped.append(f"{p.name}（超過 40 MB）")
                 continue
@@ -234,7 +371,8 @@ class KnowledgeBase:
                         cut = cut or len(text) < len(u.text)
                         kept.append([u.label, text])
                         used += len(text)
-                    entry = {"sig": sig, "units": kept, "cut": cut}
+                    title, heads = outline(p.suffix, units)
+                    entry = {"sig": sig, "units": kept, "cut": cut, "title": title, "heads": heads}
                 except MissingPackage as e:
                     skipped.append(f"{p.name}（{e}）")
                     continue
@@ -248,20 +386,37 @@ class KnowledgeBase:
             new_cache[key] = entry
             n_files += 1
             trimmed += bool(entry.get("cut"))
+            start = len(chunks)
             for label, text in entry["units"]:
                 for piece in chunk_text(text):
                     chunks.append(Chunk(file=key, folder=folder, where=label, text=piece))
+            info = FileInfo(key, folder, sig, entry.get("title", ""), list(entry.get("heads", [])), cut=bool(entry.get("cut")))
+            if self.summary_lookup:
+                try:
+                    info.summary = self.summary_lookup(key, sig) or ""
+                except Exception:
+                    info.summary = ""
+            if info.summary:                       # AI 摘要也當成一段，問的時候搜得到
+                chunks.append(Chunk(file=key, folder=folder, where=SUMMARY_WHERE, text=info.summary))
+            infos[key] = info
+            ranges[key] = (start, len(chunks))
         if trimmed:
             limits.append(f"{trimmed} 個很長的檔只讀了前面一部分")
         df: Counter = Counter()
         postings: dict[str, tuple[array, array]] = {}
         total = 0
         name_toks: dict[str, list[str]] = {}
+        file_tf: dict[str, Counter] = {}
         for idx, c in enumerate(chunks):
             nt = name_toks.get(c.file)
             if nt is None:
                 nt = name_toks[c.file] = tokenize(re.split(r"[\\/]", c.file)[-1].replace(".", " "))
             tf = Counter(tokenize(c.text))
+            if c.where != SUMMARY_WHERE:
+                ftf = file_tf.get(c.file)
+                if ftf is None:
+                    ftf = file_tf[c.file] = Counter()
+                ftf.update(tf)
             tf.update(nt)
             c.length = sum(tf.values())
             total += c.length
@@ -273,6 +428,17 @@ class KnowledgeBase:
                 pl[1].append(min(f, 65535))
         for t, pl in postings.items():
             df[t] = len(pl[0])
+        # 資料夾目錄：每個檔挑幾個關鍵詞（在這個檔常出現、在別的檔少見的詞）
+        file_df: Counter = Counter()
+        for ftf in file_tf.values():
+            file_df.update(ftf.keys())
+        for key, info in infos.items():
+            ftf = file_tf.get(key)
+            if ftf:
+                a, b = ranges[key]
+                sample = "\n".join(chunks[j].text for j in range(a, min(b, a + 40)) if chunks[j].where != SUMMARY_WHERE)
+                info.keywords = pick_keywords(ftf, file_df, len(infos), sample)
+        del file_tf
         with self._lock:
             self.chunks, self.df, self.postings = chunks, df, postings
             self.avg_len = total / len(chunks) if chunks else 1.0
@@ -280,6 +446,7 @@ class KnowledgeBase:
             self.files_indexed = n_files
             self.skipped = skipped
             self.limits = limits
+            self.files, self.file_ranges, self.seen = infos, ranges, seen
         self._save_cache(new_cache)
         return n_files, len(chunks)
 
@@ -339,6 +506,111 @@ class KnowledgeBase:
 
     def summary(self) -> str:
         return f"資料夾索引：{self.files_indexed} 個檔、{len(self.chunks)} 段"
+
+    # ---------- 1.1.0：檔案改了沒、資料夾目錄 ----------
+    def scan(self, folders: list[str] | None = None) -> dict[str, str]:
+        """只看檔名、大小、修改時間（不讀內容），很快。回傳 路徑 → 大小:修改時間。"""
+        folders = [f for f in (self.folders if folders is None else folders) if f]
+        out: dict[str, str] = {}
+        for folder in folders:
+            if not Path(folder).exists():
+                continue
+            for p in self.list_files(folder, -1):
+                if len(out) >= MAX_FILES:
+                    return out
+                try:
+                    st = p.stat()
+                except OSError:
+                    continue
+                out[str(p)] = f"{st.st_size}:{int(st.st_mtime)}"
+        return out
+
+    def changes(self, folders: list[str] | None = None) -> tuple[int, int, int]:
+        """跟上次建索引比：(新增, 改過, 刪掉) 幾個檔。"""
+        with self._lock:
+            old = dict(self.seen)
+            same_folders = folders is None or [f for f in folders if f] == self.folders
+        if not same_folders:
+            return (1, 0, 0)
+        now = self.scan(folders)
+        added = sum(1 for k in now if k not in old)
+        changed = sum(1 for k, v in now.items() if k in old and old[k] != v)
+        removed = sum(1 for k in old if k not in now)
+        return added, changed, removed
+
+    def needs_rebuild(self, folders: list[str] | None = None) -> bool:
+        return any(self.changes(folders))
+
+    def file_sample(self, path: str, max_chars: int = 1500) -> str:
+        """一個檔開頭的內容（給 AI 寫摘要用），從已經讀進來的段落拼。"""
+        with self._lock:
+            chunks, rng = self.chunks, self.file_ranges.get(path)
+        if not rng:
+            return ""
+        out, used, last = [], 0, ""
+        for j in range(*rng):
+            c = chunks[j]
+            if c.where == SUMMARY_WHERE:
+                continue
+            t = c.text
+            if last and OVERLAP and t[:OVERLAP] and t[:OVERLAP] in last:
+                t = t[OVERLAP:]                    # 相鄰兩段有重疊，去掉重複的開頭
+            out.append(t)
+            used += len(t)
+            last = c.text
+            if used >= max_chars:
+                break
+        return "\n".join(out)[:max_chars]
+
+    def map_lines(self, folders: list[str] | None = None, query: str = "") -> list[tuple[float, FileInfo]]:
+        with self._lock:
+            infos = list(self.files.values())
+        if folders:
+            want = {os.path.normcase(os.path.abspath(f)) for f in folders}
+            infos = [i for i in infos if os.path.normcase(os.path.abspath(i.folder)) in want]
+        q = query_tokens(query) if query else []
+        scored = []
+        for order, info in enumerate(infos):
+            sc = 0.0
+            if q:
+                hay = tokenize(" ".join([info.name.replace(".", " "), info.title, " ".join(info.heads),
+                                         " ".join(info.keywords), info.summary]))
+                hs = set(hay)
+                sc = sum(1.0 for t in q if t in hs)
+            scored.append((sc, order, info))
+        scored.sort(key=lambda x: (-x[0], x[1]))
+        return [(sc, info) for sc, _, info in scored]
+
+    def folder_map(self, folders: list[str] | None = None, query: str = "", max_chars: int = 3000) -> str:
+        """資料夾目錄（給大腦看的文字）：每個檔一行，路徑｜標題｜小標｜關鍵詞｜AI 摘要。
+        有 query 時，跟問題有關的檔排前面。太長就截斷，最後寫還有幾個沒列。"""
+        rows = self.map_lines(folders, query)
+        if not rows:
+            return ""
+        kinds = Counter(Path(i.file).suffix.lower().lstrip(".") or "其他" for _, i in rows)
+        head = f"資料夾目錄（共 {len(rows)} 個檔：" + "、".join(f"{k} {n} 個" for k, n in kinds.most_common()) + "）"
+        out = [head]
+        used = len(head)
+        shown = 0
+        for _, info in rows:
+            parts = [info.rel]
+            if info.title and info.title not in info.name:
+                parts.append(f"標題：{info.title}")
+            if info.heads:
+                parts.append("小標：" + "、".join(info.heads[:5]))
+            if info.keywords:
+                parts.append("關鍵詞：" + " ".join(info.keywords[:MAP_KEYWORDS]))
+            if info.summary:
+                parts.append(f"摘要：{info.summary}")
+            line = "- " + "｜".join(parts)
+            if used + len(line) + 1 > max_chars and shown:
+                break
+            out.append(line[:max_chars])
+            used += len(line) + 1
+            shown += 1
+        if shown < len(rows):
+            out.append(f"（還有 {len(rows) - shown} 個檔沒列出來）")
+        return "\n".join(out)
 
 
 COMMAND_WORDS = [

@@ -85,6 +85,10 @@ class Settings:
     # 指定資料夾（本機搜尋）與上網
     kb_folders: list = field(default_factory=list)
     kb_always: bool = False         # 打開：每次都順便查資料夾（不用口述）
+    kb_rescan_minutes: int = 5      # 每幾分鐘看一次資料夾有沒有改過的檔（只重讀改過的）；0 = 不自動看（1.1.0）
+    kb_summary_enabled: bool = True # AI 一句話摘要：替每個檔寫一句話（用目前的大腦；可關）（1.1.0）
+    kb_summary_confirmed: bool = False  # 第一次送檔案內容前問過、勾了「以後不用問」
+    kb_summary_max_files: int = 500 # 每次開程式最多補幾個檔的摘要
     allow_web: bool = True          # 關掉：講者說「上網找」也不會上網
     web_timeout_seconds: int = 90   # 上網搜尋比較久，保險絲另外放寬
 

@@ -33,6 +33,7 @@ class BrainRequest:
     screenshot_jpeg: bytes | None = None
     deck: Deck | None = None
     sources: list = field(default_factory=list)   # 資料夾搜尋結果（kb.Hit）
+    folder_map: str = ""                          # 資料夾目錄（1.1.0）：問資料夾有什麼、或關鍵字沒找到時才附
     intent: object = None                         # search_intent.SearchIntent
     kb_configured: bool = True
     prompt_override: str | None = None           # 有值時直接用這段當使用者訊息（例如先問搜尋關鍵詞）

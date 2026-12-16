@@ -1,6 +1,6 @@
 # VoiceCue (講了就幫你)
 
-**Language:** English ｜ [繁體中文](README.zh-TW.md)　·　**Version:** 1.0.1
+**Language:** English ｜ [繁體中文](README.zh-TW.md)　·　**Version:** 1.1.0
 
 **Hold a hotkey, say one sentence, and it adds the information right next to you, or does the task for you.**
 
@@ -18,7 +18,7 @@ It started as a presentation helper: in the middle of a talk you hold F8, say "e
 | **Meetings** | Click **Meeting** (「會議」) on the control bar | Listens to what the PC is playing and explains technical terms in plain words; when someone asks you something, press Ctrl+F8 and it drafts an answer. See [Meeting notes](#meeting-notes) |
 | **Ask about your screen** | Turn screenshots on (Shift+F8), hold F8 and ask "what is this page about?" or "how do I fix this error?" | Sends a screenshot of the whole screen to the brain and writes the answer on screen. No slideshow needed: web pages, code and reports work too |
 | **Work in Excel** | With computer-use mode on, say "sum column B and make a bar chart" | Lists the steps first and acts only after you press **Start**; you can stop it at any time. Claude only. **Not yet tested end to end on a real Windows PC with Excel**; see [computer-use mode](#computer-use-mode-not-installed-or-enabled-by-default) |
-| **Search your own files** | Add folders in settings, then say "search my folders for water use" | Checks your documents, code and spreadsheets first, then the web, and names the source files |
+| **Search your own files** | Add folders in settings, then say "search my folders for water use" | Checks your documents, code and spreadsheets first, then the web, and names the source files. Ask "what's in the folder" or "which file covers …" and it answers from a map of the whole folder. See [Your own folders](#your-own-folders-map-and-ai-summaries-110) |
 | **Add skills** | Write a habit down as a `SKILL.md`, or import one someone else wrote | Say its trigger word and it answers the way the skill says. See [Skills](#skills-write-your-own-or-import-others) |
 
 *All pictures are demos with made-up content. The app's own buttons and status text are in Chinese; the slide text and notes in the English pictures are translated for this README.*
@@ -35,6 +35,9 @@ It started as a presentation helper: in the middle of a talk you hold F8, say "e
 | Searches your own folders | Add folders in settings, then say "search my folders for …" — it checks the folders first, and only goes online if needed. Reads .docx, .pdf, .md, .txt, .csv, .ipynb, .py |
 | Drag and drop | Drop a slide deck or document onto the control bar |
 | Automatic hotwords | Picks English terms and short titles from your slides so speech recognition mishears them less |
+| Folder map (1.1.0) | While indexing, it notes each file's title, headings and keywords. When you ask what's in the folder or which file covers something, or when keyword search finds nothing, the map goes to the brain so it can point to the likely file |
+| Re-reads changed files (1.1.0) | Every 5 minutes it compares file sizes and modified times and re-reads only new or changed files (interval adjustable, or off) |
+| AI one-line summaries (1.1.0, on by default, can be turned off) | The brain you chose writes one sentence per file; it goes into the map and is searchable. Asks you once before the first run (file count and model); after that only new or changed files |
 | Cites sources | Notes found in your folders name the file; notes found online name the website |
 | Spoken or bullet style | Say "summarize" for a short spoken-style paragraph or "bullet points" for a list; or fix one style in settings, or write your own |
 | Skills | `SKILL.md` files in `skills/` (same format as Claude Code skills). Say a trigger word to apply one, or set one as the default |
@@ -102,6 +105,20 @@ In the middle of a talk, hold **F8** and say "add more detail to the top-right p
 All hotkeys can be changed in settings.
 
 ![Control bar](docs/en/controlbar.png)
+
+## Your own folders: map and AI summaries (1.1.0)
+
+After you add folders under **Folders to search** (「要搜尋的資料夾」) in settings, VoiceCue notes each file's title, headings and keywords and builds a folder map.
+
+- **Big-picture questions:** hold F8 and ask "what's in the folder" (「資料夾裡有什麼」) or "which file mentions the coffee bean prices" (「哪個檔有講咖啡豆的價格」). The brain answers from the map and names the files.
+- **When keyword search finds nothing:** instead of just saying "not found", VoiceCue hands the map to the brain so it can say "probably in file X", marked as not read in full.
+- **Changed files:** every 5 minutes it checks and re-reads only new or changed files. Change the interval in settings, or set it to 0 to turn this off.
+- **AI one-line summaries (on by default):** the brain you chose writes one sentence per file; it goes into the map and is searchable. Before the first run a confirmation shows the file count and model, with a "don't ask again" box. After that only new or changed files are summarized. To stop, untick **AI one-line summaries** (「AI 一句話摘要」) in settings.
+- The map and summaries are kept only in that folder's `.kb-cache`. Your files are never changed.
+
+The image compares what 1.0.1 and 1.1.0 send to the brain for the same spoken phrase, on a made-up demo folder (a small café opening):
+
+![Folder map before and after](docs/en/folder-map.png)
 
 ## Skills: write your own, or import others
 
@@ -193,6 +210,8 @@ When you ask an AI assistant to install, configure or write skills for this app,
 | Meeting notes (only when you press the button) | PC audio is transcribed on your PC; the text goes to the brain chosen under **Meeting** (a local model keeps it on your PC). Your microphone is never recorded |
 | computer-use mode (only when enabled) | A full-screen screenshot and what you said, at every step, to Anthropic |
 | Your slide files and folder files themselves | Never sent whole — only the relevant snippets |
+| Folder map (1.1.0) | File names, titles, headings, keywords (up to about 3000 characters). Sent with your question only when you ask what's in the folder, or when keyword search finds nothing |
+| AI one-line summaries (1.1.0, on by default, can be turned off) | The first ~1200 characters of each file go to the brain you chose. **It asks you before the first run.** For confidential folders, use a local model or turn off **AI one-line summaries** (「AI 一句話摘要」) in settings. Summaries stay in `.kb-cache` on your PC |
 | API keys | Stored in Windows Credential Manager, not in the settings file |
 | `settings.json` and `voicecue.log` | Stay on your PC. They may contain your file paths and what you said; `.gitignore` already excludes them |
 
@@ -224,6 +243,7 @@ The slides and documents used by the tests are made-up examples.
 
 ## Version history
 
+- **1.1.0** (2026-12-16): folder map (each file's title, headings, keywords), used when you ask what's in the folder or which file covers something, or when keyword search finds nothing; changed files re-read every 5 minutes; AI one-line summaries (on by default, can be turned off in settings, asks before the first run).
 - **1.0.1** (2026-12-15): Chinese name changed to 講了就幫你 (the English name stays VoiceCue); skill interface: import skills (folder, pack, zip, md), read **Other skill folders** in place, `--check-skills` command; README now has "What you can use it for", with a separate set of pictures for English and Chinese.
 - **1.0.0** (2026-12-14): first public release. Everything in this README is included. It was developed privately as v0.1 to v0.8.2 before going public.
 

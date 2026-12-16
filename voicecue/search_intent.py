@@ -19,6 +19,11 @@ WEB_WORDS = ("上網", "網路上", "網上", "去網路", "查網路", "找網�
 NO_WEB = ("不要上網", "別上網", "不用上網", "不要網路", "不用網路", "只在資料夾", "只找資料夾", "只查資料夾", "不要查網路")
 NO_FOLDER = ("不要查資料夾", "不用查資料夾", "不用資料夾", "只上網", "只查網路", "只找網路")
 FALLBACK = ("沒有再", "找不到再", "沒找到再", "沒有的話", "找不到的話", "沒找到的話", "不夠再", "不夠的話", "沒有就")
+# 問「資料夾裡有什麼」「哪個檔在講 X」：要看整個資料夾的目錄，而不是只找幾段（1.1.0）
+OVERVIEW_WORDS = ("資料夾裡有什麼", "資料夾有什麼", "資料夾裡面有什麼", "資料夾在講什麼", "資料夾的內容", "資料夾內容",
+                  "有哪些檔", "有什麼檔", "有幾個檔", "哪些檔", "哪個檔", "哪一個檔", "哪份", "哪一份", "哪些文件",
+                  "哪個文件", "哪一個文件", "檔案清單", "檔案列表", "資料夾目錄", "整理一下資料夾", "資料夾概要",
+                  "資料夾總覽", "有哪些資料")
 WEB_FIRST = ("先上網", "先網路", "先查網路", "先找網路", "先去網路", "先google", "先谷歌")
 
 
@@ -30,6 +35,7 @@ class SearchIntent:
     report_folder_status: bool = False     # 「沒有再上網」：先講資料夾找到什麼（或沒找到）
     folder_names: list[str] = field(default_factory=list)   # 指定只查哪幾個資料夾（完整路徑）；空 = 全部
     explicit: bool = False                 # 講者有明講要查
+    overview: bool = False                 # 問資料夾裡有什麼／哪個檔在講什麼：交給大腦看資料夾目錄
 
     @property
     def any(self) -> bool:
@@ -39,7 +45,7 @@ class SearchIntent:
         if self.folder and self.web:
             return "先查資料夾再上網" if self.order == "folder_first" else "先上網再查資料夾"
         if self.folder:
-            return "查資料夾"
+            return "看資料夾目錄" if self.overview else "查資料夾"
         if self.web:
             return "上網查"
         return ""
@@ -62,7 +68,8 @@ def parse_search(text: str, kb_folders: list[str] | None = None, kb_always: bool
     if named:
         it.folder_names = named
 
-    want_folder = _has(t, FOLDER_WORDS) or bool(named)
+    overview = _has(t, OVERVIEW_WORDS)
+    want_folder = _has(t, FOLDER_WORDS) or bool(named) or (overview and bool(kb_folders))
     want_web = _has(t, WEB_WORDS)
     if _has(t, NO_WEB):
         want_web = False
@@ -74,6 +81,7 @@ def parse_search(text: str, kb_folders: list[str] | None = None, kb_always: bool
     it.explicit = want_folder or want_web
     it.folder = want_folder or (kb_always and bool(kb_folders) and not _has(t, NO_FOLDER))
     it.web = want_web
+    it.overview = overview and it.folder
     if it.folder and it.web:
         if _has(t, WEB_FIRST):
             it.order = "web_first"
