@@ -4,7 +4,7 @@
 
 ## 這是什麼
 
-講了就幫你（voicecue，1.1.0）：Windows 桌面程式。講者按住 F8 說一句話，程式在投影螢幕上畫一個半透明、點得穿的灰框，框住講者說的位置，再把大腦（Claude、OpenAI 或本地模型）寫的補充串流進框裡。v0.7 起另有預設關閉的 computer-use 模式：讓 Claude 看螢幕、操作滑鼠鍵盤（例如整理 Excel）。v0.8 起有「會議小抄」：錄電腦正在播的聲音（不錄麥克風），列出專有名詞解釋、幫忙回答別人的問題。介面和所有給使用者看的文字都是**繁體中文**。
+講了就幫你（voicecue，1.2.0）：Windows 桌面程式。講者按住 F8 說一句話，程式在投影螢幕上畫一個半透明、點得穿的灰框，框住講者說的位置，再把大腦（Claude、OpenAI 或本地模型）寫的補充串流進框裡。v0.7 起另有預設關閉的 computer-use 模式：讓 Claude 看螢幕、操作滑鼠鍵盤（例如整理 Excel）。v0.8 起有「會議小抄」：錄電腦正在播的聲音（不錄麥克風），列出專有名詞解釋、幫忙回答別人的問題。1.2.0 起有「模式」：使用者自己新增模式，各自選收音來源（任一麥克風／音效卡，或電腦聲音）、開關方式（按住、按一下、排定時間）、處理方式（翻譯、研討會提問、自訂指令、只記文字）和結果位置（小窗或疊在畫面上的字幕）；原本的 F8 是內建的「簡報補充」模式。介面和所有給使用者看的文字都是**繁體中文**。
 
 - 語言／套件：Python 3.12～3.14、PySide6（介面）、pynput（全域熱鍵）、mss（截圖）、faster-whisper（本機語音轉文字）、python-pptx／pypdf／python-docx（讀簡報和文件）、anthropic（Claude API）。
 - 只支援 Windows 10／11（置頂、點得穿、不被擷取等用到 Windows API）。其他系統只能跑測試。
@@ -52,7 +52,10 @@ voicecue/                     程式本體
   deck.py / documents.py  讀 .pptx／.pdf／.docx
   kb.py / search_intent.py 本機資料夾索引與「在資料夾找／上網找」判斷
   kb_summary.py     AI 一句話摘要（1.1.0）：每批 5 個檔、各送開頭約 1200 字給大腦，存在 .kb-cache/summaries.json
-  stt.py / audio.py 語音轉文字、錄音（只在按住 F8 時錄）
+  stt.py / audio.py 語音轉文字（transcribe 可帶 language，"auto" = 自動偵測）、錄音；audio.MicSource 讓模式用 LoopbackCapture 一直錄指定麥克風
+  modes.py          模式（1.2.0）的純邏輯：Mode 欄位與驗證（normalize）、內建三個模式、排程 in_schedule、Segmenter（停頓切句）、提示詞、parse_seminar、ModeLog（logs/<模式>/<日期>.md）
+  mode_controller.py 模式執行：ModeController（開關、排程計時器、熱鍵動作 mode:<id>）、ModeRun（錄音＋切句＋排隊，最多排 6 段）、ModePanel 小窗、SubtitleOverlay 字幕、RegionPicker 選範圍
+  modes_tab.py      設定視窗的「模式」分頁
 skills/                       技能（每個一份 SKILL.md），寫法見 skills/README.md
 settings.json                 使用者設定（第一次存檔才出現；不要提交到版本控制）
 voicecue.log                  每次請求的耗時紀錄，排查問題先看這個
@@ -100,6 +103,13 @@ style: spoken                     # 可省略；spoken 或 bullets
 - 欄位：`meet_device`（空＝預設喇叭）、`meet_brain`（空＝跟 `brain` 一樣）、`meet_interval`（15 秒，8～60）、`meet_quiet_seconds`（3，1～10）、`meet_wait_seconds`（30）、`meet_max_seconds`（300）、`meet_hide_from_share`（true）、`meet_panel_geom`。
 - 一律用 `loopback.import_soundcard()` 載入 soundcard，不要直接 `import soundcard`：soundcard 0.4.x 在已經初始化成多執行緒 COM 的執行緒裡載入會丟「Error 0x100000001」，這個函式會換執行緒重試，並把真正的錯誤記到 `voicecue.log`（v0.8.1）。
 - 不可以替使用者打開名詞小抄或開始錄音。機密會議請提醒使用者把 `meet_brain` 設成 `local`，並確認公司規定。
+
+**模式**（1.2.0，使用者按了或到了排定時間才開始）：
+- 設定欄位 `modes`（list，每個是 `modes.Mode` 的欄位）、`mode_panel_geom`（各模式小窗位置）、`mode_hide_from_share`（預設 true，小窗從分享畫面藏起來）。讀進來一律經過 `modes.normalize()`：壞值改成預設、內建三個（`cue`、`translate`、`seminar`）一定補回來、內建不能刪。
+- 內建「簡報補充」（builtin `cue`）就是原本的 F8：它的熱鍵和麥克風跟 `hotkey_talk`、`mic_device` 同步（`Settings.sync_modes()`），不走 ModeController。
+- 熱鍵動作名稱是 `mode:<id>`；按住型送 `mode:<id>_down`／`_up`。熱鍵改了要重開程式。
+- 收音來源：`source` 是 `mic`（`device` 空＝系統預設麥克風）或 `speaker`（WASAPI loopback，要 soundcard）。
+- 紀錄檔在 `logs/<模式名稱>/<日期>.md`，只存文字；不要替使用者打開 `save_log` 或排定時間，也不要替使用者把模式設成自動開。機密場合建議使用者把那個模式的大腦改成本機模型。
 
 **大腦**：`brain` 一次只用一個（`cli`／`claude`／`openai`／`local`／`cli_custom`／`demo`），其他欄位填了也不會用。OpenAI 用 `openai_url`、`openai_model`、`openai_vision`，金鑰名 `openai`（憑證管理員，或環境變數 `OPENAI_API_KEY`）。
 

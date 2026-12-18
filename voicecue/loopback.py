@@ -247,6 +247,14 @@ class LoopbackCapture:
             data = self._buf[begin - self._start:]
         return resample_to_16k(data, self.rate), end
 
+    def read_range(self, begin: int, end: int) -> np.ndarray:
+        """拿第 begin～end 個樣本（原始取樣率；已經被丟掉的部分就從還留著的開始）。回傳 16 kHz。"""
+        with self._lock:
+            b = max(self._start, int(begin))
+            e = min(self._start + self._buf.size, int(end))
+            data = self._buf[b - self._start:e - self._start] if e > b else np.zeros(0, np.float32)
+        return resample_to_16k(data, self.rate)
+
     def tail(self, seconds: float) -> np.ndarray:
         with self._lock:
             data = self._buf[-int(seconds * self.rate):] if seconds > 0 else self._buf

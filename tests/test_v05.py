@@ -87,7 +87,7 @@ def test_settings_dialog_style_tab_and_layout(qapp, tmp_path, monkeypatch):
     assert s.reply_style == "auto" and s.style_note == ""
     d = SettingsDialog(s, ["螢幕A"], [])
     names = [d.tabs.tabText(i) for i in range(d.tabs.count())]
-    assert names == ["大腦", "簡報與畫面", "風格與技能", "語音", "控制條與熱鍵", "computer-use", "會議"]
+    assert names == ["大腦", "模式", "簡報與畫面", "風格與技能", "語音", "控制條與熱鍵", "computer-use", "會議"]
     # 大腦分頁只顯示目前選的那一種
     d.brain.setCurrentIndex(d.brain.findData("local"))
     assert d.brain_pages.currentWidget().isAncestorOf(d.local_url) and "不出你的電腦" in d.brain_hint.text()

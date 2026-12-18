@@ -267,7 +267,7 @@ class SettingsDialog(QDialog):
         self.skills_dir = skills_dir or skill_mod.SKILLS_DIR
         self.setWindowTitle("講了就幫你 — 設定")
         self.setMinimumSize(640, 560)
-        self.resize(700, 720)
+        self.resize(860, 760)
         self.setAcceptDrops(True)
         self.setStyleSheet(build_style())
         tabs = QTabWidget()
@@ -634,6 +634,20 @@ class SettingsDialog(QDialog):
                        "保險起見，第一次用時請找同事確認看不到。"))
         tabs.addTab(_page(meet, how), "會議")
 
+        # ---- 模式（1.2.0）：放在第二個分頁
+        from .modes_tab import ModesTab
+        app = QApplication.instance()
+        geos = [sc.geometry() for sc in app.screens()] if app is not None else []
+        self.modes_tab = ModesTab(settings, mics, list_output_devices(), screens, BRAINS, geos)
+        modes_area = QScrollArea()
+        modes_area.setObjectName("page")
+        modes_area.setWidgetResizable(True)
+        modes_area.setFrameShape(QFrame.NoFrame)
+        modes_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.modes_tab.setObjectName("pageBody")
+        modes_area.setWidget(self.modes_tab)
+        tabs.insertTab(1, modes_area, "模式")
+
         clear = QPushButton("清除所有已存金鑰")
         clear.setObjectName("subtle")
         clear.clicked.connect(self._clear_keys)
@@ -650,6 +664,13 @@ class SettingsDialog(QDialog):
         bottom = QHBoxLayout()
         bottom.addWidget(clear); bottom.addStretch(1); bottom.addWidget(cancel); bottom.addWidget(save)
         lay.addLayout(bottom)
+
+    def select_tab(self, name: str) -> bool:
+        for i in range(self.tabs.count()):
+            if self.tabs.tabText(i) == name:
+                self.tabs.setCurrentIndex(i)
+                return True
+        return False
 
     def _brain_changed(self, *_):
         key = self.brain.currentData()
@@ -843,6 +864,14 @@ class SettingsDialog(QDialog):
         for key, e in self.hk.items():
             if e.text().strip():
                 setattr(s, key, e.text().strip().lower())
+        # 模式：內建簡報補充的熱鍵、麥克風在「模式」分頁改的話，以那邊為準
+        hk, dev = self.modes_tab.cue_changes()
+        if hk:
+            s.hotkey_talk = hk
+        if dev is not None:
+            s.mic_device = dev
+        s.modes = self.modes_tab.result()
+        s.sync_modes()
         stored_ok = True
         for name, e in (("claude", self.claude_key), ("groq", self.groq_key), ("local", self.local_key),
                         ("openai", self.openai_key)):

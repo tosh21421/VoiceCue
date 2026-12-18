@@ -1,6 +1,6 @@
 # VoiceCue (講了就幫你)
 
-**Language:** English ｜ [繁體中文](README.zh-TW.md)　·　**Version:** 1.1.0
+**Language:** English ｜ [繁體中文](README.zh-TW.md)　·　**Version:** 1.2.0
 
 **Hold a hotkey, say one sentence, and it adds the information right next to you, or does the task for you.**
 
@@ -16,6 +16,7 @@ It started as a presentation helper: in the middle of a talk you hold F8, say "e
 |---|---|---|
 | **Presenting** | During a slideshow, hold F8 and say "explain the top right" | A gray box marks that part of the slide, then fills in notes. See [Example 1: presenting](#example-1-presenting) |
 | **Meetings** | Click **Meeting** (「會議」) on the control bar | Listens to what the PC is playing and explains technical terms in plain words; when someone asks you something, press Ctrl+F8 and it drafts an answer. See [Meeting notes](#meeting-notes) |
+| **Translation, seminar, custom modes (1.2.0)** | Start a mode from **Modes** on the control bar, such as Translation or Seminar | Listens continuously to the mic, audio interface or PC sound you chose; overlays translations in an area you picked, or sorts audience questions and saves a log. See [Modes](#modes-translation-seminar-and-your-own-120) |
 | **Ask about your screen** | Turn screenshots on (Shift+F8), hold F8 and ask "what is this page about?" or "how do I fix this error?" | Sends a screenshot of the whole screen to the brain and writes the answer on screen. No slideshow needed: web pages, code and reports work too |
 | **Work in Excel** | With computer-use mode on, say "sum column B and make a bar chart" | Lists the steps first and acts only after you press **Start**; you can stop it at any time. Claude only. **Not yet tested end to end on a real Windows PC with Excel**; see [computer-use mode](#computer-use-mode-not-installed-or-enabled-by-default) |
 | **Search your own files** | Add folders in settings, then say "search my folders for water use" | Checks your documents, code and spreadsheets first, then the web, and names the source files. Ask "what's in the folder" or "which file covers …" and it answers from a map of the whole folder. See [Your own folders](#your-own-folders-map-and-ai-summaries-110) |
@@ -101,6 +102,8 @@ In the middle of a talk, hold **F8** and say "add more detail to the top-right p
 | Ctrl+F8 | Meeting notes: start recording someone's question; press again to stop early |
 | Ctrl+Shift+F8 | Meeting notes: term explanations on / off |
 | (custom) | Send the next sentence to computer-use mode (set in settings; none by default) |
+| Ctrl+Alt+T | Translation mode on/off (changeable) |
+| Ctrl+Alt+S | Seminar mode on/off (changeable) |
 
 All hotkeys can be changed in settings.
 
@@ -158,6 +161,32 @@ Compatibility rules:
 
 ![Screenshot switch and skill settings](docs/en/screenshot-skills.png)
 
+## Modes: translation, seminar, and your own (1.2.0)
+
+Every use comes down to "listen → process → show or log". 1.2.0 turns that into **modes**. Each mode picks **what to listen to**, **how it turns on and off**, **what to do** with the speech, and **where the result goes**. Add, name, copy or delete modes under ⚙ → **Modes** (「模式」). The **Modes** button on the control bar starts and stops them; it turns red and shows how many are running.
+
+| Setting | Choices |
+|---|---|
+| Listen to | Any microphone or audio interface (for example a USB interface fed from the venue mixer, or a second mic), or what the PC is playing |
+| On/off | Hold a hotkey, press once to start and again to stop, or a schedule (weekdays, can cross midnight) |
+| Process | Translate into a chosen language, sort audience questions, follow your own instruction, or just transcribe |
+| Result | A small window of its own (draggable, hidden from screen sharing by default), or a click-through subtitle box in an area you drag out on screen |
+| Also | Spoken language (or auto-detect), how long a pause ends a sentence, max sentence length, whether to save a log, which brain |
+
+Three built-in modes:
+
+- **Slide notes**: the original hold-F8 behavior, unchanged.
+- **Translation** (Ctrl+Alt+T on/off): listens to what the PC is playing by default, auto-detects the language, translates into Traditional Chinese and overlays it near the bottom of the screen. Each sentence is cut after a ~0.7 s pause (or at 8 s if the speaker never pauses). **Expected delay is about 2–5 s after the speaker**, depending on the speech model and brain; not yet measured on a real PC.
+- **Seminar** (Ctrl+Alt+S on/off): listens to the microphone by default and turns each stretch of speech into "question / summary / points you could answer with"; questions get a red frame. Also saves a text-only log (`logs/<mode name>/<date>.md`). Uses your open slides as context.
+
+The UI is in Traditional Chinese; screenshots are in [docs/zh-TW](docs/zh-TW/) (`modes-*.png`).
+
+Before you rely on it:
+- **Not yet tested on a real Windows PC**, especially picking a specific mic or audio interface, capturing PC audio, and the subtitle box staying on top and click-through.
+- Listening to PC audio needs soundcard (run `setup-again.bat`).
+- Hotkey changes take effect after restarting the app.
+- Several different modes can run at once. If the brain falls behind, up to 6 pieces wait in line and older ones are dropped so subtitles don't drift later and later.
+
 ## Meeting notes
 
 For meetings where mostly other people talk, or when someone asks you a question. Click **Meeting** (「會議」) on the control bar to open the small window.
@@ -207,6 +236,7 @@ When you ask an AI assistant to install, configure or write skills for this app,
 |---|---|
 | Your voice | Recognised on your PC only by default. Sent to Groq only if you switch to Groq cloud recognition in settings |
 | Recognised text, slide text, snippets found in your folders, and (if the screenshot switch is on) a screenshot of the projected screen | Sent to the brain you chose: Claude (Claude Code or API) → Anthropic; OpenAI → OpenAI; a local model stays on your PC |
+| Modes (only when you start one) | Audio is transcribed on your PC (sent to Groq only if you chose Groq). The text goes to the brain chosen for that mode; a local model keeps it on your PC. Logs are text only, in the `logs` folder on this PC. For seminars and confidential talks, use a local model and check whether recording is allowed |
 | Meeting notes (only when you press the button) | PC audio is transcribed on your PC; the text goes to the brain chosen under **Meeting** (a local model keeps it on your PC). Your microphone is never recorded |
 | computer-use mode (only when enabled) | A full-screen screenshot and what you said, at every step, to Anthropic |
 | Your slide files and folder files themselves | Never sent whole — only the relevant snippets |
@@ -243,6 +273,7 @@ The slides and documents used by the tests are made-up examples.
 
 ## Version history
 
+- **1.2.0** (not released yet): modes. Create and name your own; each picks a mic, audio interface or PC sound, how it turns on and off (hold, toggle, schedule), what to do and where the result goes. Built-in Translation (subtitle overlay) and Seminar (question sorting, log). The original F8 becomes the built-in Slide notes mode and works the same.
 - **1.1.0** (2026-12-16): folder map (each file's title, headings, keywords), used when you ask what's in the folder or which file covers something, or when keyword search finds nothing; changed files re-read every 5 minutes; AI one-line summaries (on by default, can be turned off in settings, asks before the first run).
 - **1.0.1** (2026-12-15): Chinese name changed to 講了就幫你 (the English name stays VoiceCue); skill interface: import skills (folder, pack, zip, md), read **Other skill folders** in place, `--check-skills` command; README now has "What you can use it for", with a separate set of pictures for English and Chinese.
 - **1.0.0** (2026-12-14): first public release. Everything in this README is included. It was developed privately as v0.1 to v0.8.2 before going public.
