@@ -131,25 +131,25 @@ QFrame#card {{ background: #ffffff; border: 1px solid #e5e7eb; border-radius: 10
 QLabel#cardTitle {{ font-size: 11pt; font-weight: 700; color: #111827; }}
 QLabel#hint {{ color: #6b7280; font-size: 9pt; }}
 QLabel#counter {{ color: #9ca3af; font-size: 9pt; }}
-QLineEdit, QComboBox, QSpinBox, QPlainTextEdit, QListWidget {{
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox, QPlainTextEdit, QListWidget {{
     background: #ffffff; border: 1px solid #d1d5db; border-radius: 6px; padding: 5px 8px;
     selection-background-color: #fde2e0; selection-color: #111827; }}
-QLineEdit, QComboBox, QSpinBox {{ min-height: 22px; }}
-QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QPlainTextEdit:focus, QListWidget:focus {{ border: 1px solid {ACCENT}; }}
+QLineEdit, QComboBox, QSpinBox, QDoubleSpinBox {{ min-height: 22px; }}
+QLineEdit:focus, QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QPlainTextEdit:focus, QListWidget:focus {{ border: 1px solid {ACCENT}; }}
 QScrollArea#page, QWidget#pageBody {{ background: transparent; }}
 QScrollBar:vertical {{ background: transparent; width: 8px; margin: 2px; }}
 QScrollBar::handle:vertical {{ background: #d1d5db; border-radius: 4px; min-height: 30px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
 QComboBox::drop-down {{ border: none; width: 24px; }}
 QComboBox::down-arrow {{ image: url("{ARROW_DOWN}"); width: 10px; height: 6px; margin-right: 8px; }}
-QSpinBox {{ padding-right: 24px; }}
-QSpinBox::up-button, QSpinBox::down-button {{ subcontrol-origin: border; width: 22px; border: none;
+QSpinBox, QDoubleSpinBox {{ padding-right: 24px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button, QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-origin: border; width: 22px; border: none;
                                               border-left: 1px solid #e5e7eb; background: #f9fafb; }}
-QSpinBox::up-button {{ subcontrol-position: top right; border-top-right-radius: 6px; }}
-QSpinBox::down-button {{ subcontrol-position: bottom right; border-bottom-right-radius: 6px; }}
-QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: #f3f4f6; }}
-QSpinBox::up-arrow {{ image: url("{ARROW_UP}"); width: 8px; height: 5px; }}
-QSpinBox::down-arrow {{ image: url("{ARROW_DOWN}"); width: 8px; height: 5px; }}
+QSpinBox::up-button, QDoubleSpinBox::up-button {{ subcontrol-position: top right; border-top-right-radius: 6px; }}
+QSpinBox::down-button, QDoubleSpinBox::down-button {{ subcontrol-position: bottom right; border-bottom-right-radius: 6px; }}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover, QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover {{ background: #f3f4f6; }}
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {{ image: url("{ARROW_UP}"); width: 8px; height: 5px; }}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow {{ image: url("{ARROW_DOWN}"); width: 8px; height: 5px; }}
 QLabel#example {{ background: #f9fafb; border: 1px solid #eef0f2; border-radius: 6px; padding: 8px 10px;
                   color: #374151; font-size: 9pt; }}
 QListWidget::item {{ padding: 4px 2px; }}

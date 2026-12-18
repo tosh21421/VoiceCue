@@ -386,3 +386,85 @@ def test_settings_dialog_saves_modes(qapp, tmp_path, monkeypatch):
     d._save()
     data = json.loads((tmp_path / "settings.json").read_text("utf-8"))
     assert any(m["name"] == "我的模式" for m in data["modes"])
+
+
+def test_choice_group_works_like_combo(qapp):
+    from voicecue.modes_tab import ChoiceGroup
+    g = ChoiceGroup(3)
+    seen = []
+    g.currentIndexChanged.connect(seen.append)
+    g.addItem("✋ 按住才聽", "hold", "放開就處理")
+    g.addItem("⏯ 按一下開始", "toggle")
+    assert g.count() == 2 and g.currentIndex() == -1 and g.currentData() is None
+    g.setCurrentIndex(g.findData("toggle"))
+    assert g.currentData() == "toggle" and seen == [1] and g.buttons[1].isChecked()
+    g.buttons[0].click()                      # 使用者按按鈕
+    assert g.currentData() == "hold" and seen == [1, 0]
+    g.setItemEnabled(1, False)
+    assert not g.buttons[1].isEnabled()
+    assert g.findData("nope") == -1
+    g.clear()
+    assert g.count() == 0 and g.currentIndex() == -1
+
+
+def test_hotkey_edit_captures_combo(qapp):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QKeyEvent
+    from PySide6.QtCore import QEvent
+    from voicecue.modes_tab import HotkeyEdit
+    e = HotkeyEdit()
+    def press(key, mods=Qt.NoModifier, text=""):
+        e.keyPressEvent(QKeyEvent(QEvent.KeyPress, key, mods, text))
+    press(Qt.Key_T, Qt.ControlModifier | Qt.AltModifier)
+    assert e.text() == "ctrl+alt+t"
+    press(Qt.Key_F7)
+    assert e.text() == "f7"
+    press(Qt.Key_F8, Qt.ShiftModifier)
+    assert e.text() == "shift+f8"
+    press(Qt.Key_Backspace)
+    assert e.text() == ""
+    assert HotkeyEdit.combo_name(Qt.Key_Q, Qt.NoModifier) == ""    # 單獨字母不當熱鍵
+    e.setText("ctrl+f9")                                          # 也可以直接填
+    assert e.text() == "ctrl+f9"
+
+
+def test_modes_tab_steps_follow_choice(qapp, tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DEFAULT_PATH", tmp_path / "settings.json")
+    from voicecue.modes_tab import ModesTab
+    s = config.Settings.load()
+    tab = ModesTab(s, ["內建麥克風", "USB 音效卡"], ["喇叭"], ["螢幕A"], [("cli", "本機 CLI")])
+    tab.show()
+    # 內建簡報補充：只能麥克風、只能按住、沒有「結果放哪」
+    tab.list.setCurrentRow(0)
+    assert not tab.source_kind.buttons[1].isEnabled()
+    assert [b.isEnabled() for b in tab.trigger.buttons] == [True, False, False]
+    assert tab.step_out.isHidden() and tab.more_btn.isHidden()
+    assert all(t.startswith("🎙") for t in tab.source_choices())
+    # 新模式：按「電腦聲音」，下拉只剩喇叭，裝置跟著換
+    m = tab.add_mode()
+    tab.source_kind.buttons[1].click()
+    assert m.source == "speaker" and all(t.startswith("🔊") for t in tab.source_choices())
+    tab.source_kind.buttons[0].click()
+    assert m.source == "mic"
+    # 翻譯 + 字幕：出現目標語言、字幕範圍；流程列講得出來
+    tab.action.buttons[tab.action.findData("translate")].click()
+    tab.output.buttons[tab.output.findData("subtitle")].click()
+    assert m.action == "translate" and m.output == "subtitle"
+    assert not tab.target_row.isHidden() and not tab.rect_row.isHidden() and tab.instruction_row.isHidden()
+    assert "翻成繁體中文" in tab.flow_text() and "字幕" in tab.flow_text()
+    # 研討會固定放小窗
+    tab.action.buttons[tab.action.findData("seminar")].click()
+    assert not tab.output.buttons[tab.output.findData("subtitle")].isEnabled()
+    assert tab.rect_row.isHidden()
+    # 排時間才出現時間和星期
+    assert tab.time_row.isHidden()
+    tab.trigger.buttons[tab.trigger.findData("schedule")].click()
+    assert m.trigger == "schedule" and not tab.time_row.isHidden() and not tab.day_row.isHidden()
+    assert "自動" in tab.flow_text()
+    # 進階設定預設收起來
+    assert tab.more.isHidden()
+    tab.more_btn.click()
+    assert not tab.more.isHidden()
+    # 改名字，清單跟著變
+    tab.name.setText("台下提問")
+    assert "台下提問" in tab.list.currentItem().text()

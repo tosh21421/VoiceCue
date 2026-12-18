@@ -55,7 +55,7 @@ voicecue/                     程式本體
   stt.py / audio.py 語音轉文字（transcribe 可帶 language，"auto" = 自動偵測）、錄音；audio.MicSource 讓模式用 LoopbackCapture 一直錄指定麥克風
   modes.py          模式（1.2.0）的純邏輯：Mode 欄位與驗證（normalize）、內建三個模式、排程 in_schedule、Segmenter（停頓切句）、提示詞、parse_seminar、ModeLog（logs/<模式>/<日期>.md）
   mode_controller.py 模式執行：ModeController（開關、排程計時器、熱鍵動作 mode:<id>）、ModeRun（錄音＋切句＋排隊，最多排 6 段）、ModePanel 小窗、SubtitleOverlay 字幕、RegionPicker 選範圍
-  modes_tab.py      設定視窗的「模式」分頁
+  modes_tab.py      設定視窗的「模式」分頁：四步驟（聽哪裡→什麼時候聽→做什麼→放哪）大按鈕（ChoiceGroup）、按組合鍵填熱鍵（HotkeyEdit）、字幕範圍小預覽
 skills/                       技能（每個一份 SKILL.md），寫法見 skills/README.md
 settings.json                 使用者設定（第一次存檔才出現；不要提交到版本控制）
 voicecue.log                  每次請求的耗時紀錄，排查問題先看這個
