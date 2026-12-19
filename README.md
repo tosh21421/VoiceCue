@@ -273,7 +273,7 @@ The slides and documents used by the tests are made-up examples.
 
 ## Version history
 
-- **1.2.0** (not released yet): modes. Create and name your own; each picks a mic, audio interface or PC sound, how it turns on and off (hold, toggle, schedule), what to do and where the result goes. Built-in Translation (subtitle overlay) and Seminar (question sorting, log). The original F8 becomes the built-in Slide notes mode and works the same.
+- **1.2.0** (2026-12-19): modes. Create and name your own; each picks a mic, audio interface or PC sound, how it turns on and off (hold, toggle, schedule), what to do and where the result goes, set up in four steps with large buttons. Built-in Translation (subtitle overlay) and Seminar (question sorting, log). The original F8 becomes the built-in Slide notes mode and works the same.
 - **1.1.0** (2026-12-16): folder map (each file's title, headings, keywords), used when you ask what's in the folder or which file covers something, or when keyword search finds nothing; changed files re-read every 5 minutes; AI one-line summaries (on by default, can be turned off in settings, asks before the first run).
 - **1.0.1** (2026-12-15): Chinese name changed to 講了就幫你 (the English name stays VoiceCue); skill interface: import skills (folder, pack, zip, md), read **Other skill folders** in place, `--check-skills` command; README now has "What you can use it for", with a separate set of pictures for English and Chinese.
 - **1.0.0** (2026-12-14): first public release. Everything in this README is included. It was developed privately as v0.1 to v0.8.2 before going public.
