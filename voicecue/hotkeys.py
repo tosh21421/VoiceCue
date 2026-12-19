@@ -53,13 +53,29 @@ class HotkeyMatcher:
     """純邏輯，不依賴 pynput，方便測試。"""
 
     def __init__(self, bindings: dict[str, str], on_action: Callable[[str], None],
-                 hold_action: str = "talk"):
-        self.combos = {name: parse_combo(txt) for name, txt in bindings.items() if txt}
+                 hold_action="talk"):
+        """hold_action：按住型的動作（按下送 <名稱>_down、放開送 <名稱>_up），可以給一個或一組。
+        1.2.0 起自訂模式也能是按住型，所以可以有好幾個；寫錯的熱鍵略過，不讓整組熱鍵起不來。"""
+        self.combos = {}
+        self.bad: list[str] = []
+        for name, txt in bindings.items():
+            if not txt:
+                continue
+            try:
+                self.combos[name] = parse_combo(txt)
+            except ValueError:
+                self.bad.append(name)
         self.on_action = on_action
-        self.hold_action = hold_action
+        holds = [hold_action] if isinstance(hold_action, str) else list(hold_action or [])
+        self.hold_actions = set(holds)
+        self.hold_action = holds[0] if holds else ""
         self.mods_down: set[str] = set()
         self.keys_down: set[str] = set()
-        self.holding = False
+        self.held: str = ""             # 現在按住的是哪一個按住型動作
+
+    @property
+    def holding(self) -> bool:
+        return bool(self.held)
 
     def press(self, name: str) -> None:
         if name in MODS:
@@ -69,9 +85,9 @@ class HotkeyMatcher:
         self.keys_down.add(name)
         for action, combo in self.combos.items():
             if combo.key == name and combo.mods == frozenset(self.mods_down):
-                if action == self.hold_action:
-                    if not self.holding:
-                        self.holding = True
+                if action in self.hold_actions:
+                    if not self.held:
+                        self.held = action
                         self.on_action(action + "_down")
                 elif not repeat:
                     self.on_action(action)
@@ -82,15 +98,15 @@ class HotkeyMatcher:
             self.mods_down.discard(name)
             return
         self.keys_down.discard(name)
-        hold = self.combos.get(self.hold_action)
-        if self.holding and hold and hold.key == name:
-            self.holding = False
-            self.on_action(self.hold_action + "_up")
+        hold = self.combos.get(self.held) if self.held else None
+        if hold and hold.key == name:
+            action, self.held = self.held, ""
+            self.on_action(action + "_up")
 
 
 class GlobalHotkeys:
-    def __init__(self, bindings: dict[str, str], on_action: Callable[[str], None]):
-        self.matcher = HotkeyMatcher(bindings, on_action)
+    def __init__(self, bindings: dict[str, str], on_action: Callable[[str], None], hold_actions=("talk",)):
+        self.matcher = HotkeyMatcher(bindings, on_action, hold_actions)
         self.listener = None
 
     def start(self) -> None:

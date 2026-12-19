@@ -8,6 +8,7 @@ models/
 settings.json
 voicecue.log
 *.log
+logs/
 
 # Python 暫存
 __pycache__/

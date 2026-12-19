@@ -138,6 +138,41 @@ class Controller:
         from .meeting import MeetingController
         self.meeting = MeetingController(self)
         self.bar.meetingRequested.connect(self.toggle_meeting_panel)
+        from .mode_controller import ModeController
+        self.modes = ModeController(self)
+        self.bar.modesRequested.connect(self.show_modes_menu)
+
+    def cue_mode(self):
+        from . import modes as M
+        return next((m for m in M.normalize(self.s.modes, self.s) if m.builtin == "cue"), None)
+
+    def build_modes_menu(self, menu: QMenu) -> None:
+        """控制條「模式」和工作列圖示共用的選單：每個模式一列，按了開始／停止。"""
+        from . import modes as M
+        menu.clear()
+        for m in M.normalize(self.s.modes, self.s):
+            if m.builtin == "cue":
+                label = f"{m.name}（{M.describe_trigger(m)}）"
+                a = QAction(label, menu)
+                a.setEnabled(False)
+                menu.addAction(a)
+                continue
+            if not m.enabled:
+                continue
+            on = self.modes.running(m.id)
+            a = QAction(f"{'■ 停止' if on else '● 開始'}　{m.name}　（{M.describe_trigger(m)}）", menu)
+            a.triggered.connect(lambda _=False, mid=m.id: self.modes.toggle(mid))
+            menu.addAction(a)
+        menu.addSeparator()
+        a = QAction("新增或修改模式…", menu)
+        a.triggered.connect(lambda: self.open_settings(tab="模式"))
+        menu.addAction(a)
+
+    def show_modes_menu(self, pos=None):
+        menu = QMenu()
+        self.build_modes_menu(menu)
+        self._modes_menu = menu
+        menu.popup(pos) if pos is not None else menu.popup(self.bar.mapToGlobal(self.bar.rect().bottomLeft()))
 
     def toggle_meeting_panel(self):
         if self.meeting.panel.isVisible():
@@ -205,11 +240,16 @@ class Controller:
         self._act_cu.triggered.connect(lambda checked: self.set_cu_enabled(bool(checked)))
         act_meet = QAction("會議小抄（名詞解釋、回答別人的問題）", menu)
         act_meet.triggered.connect(lambda: self.meeting.show_panel())
+        self._tray_modes = QMenu("模式（翻譯、研討會、自訂）", menu)
+        self._tray_modes.aboutToShow.connect(lambda: self.build_modes_menu(self._tray_modes))
         act_settings = QAction("設定…", menu)
-        act_settings.triggered.connect(self.open_settings)
+        act_settings.triggered.connect(lambda: self.open_settings())
         act_quit = QAction("結束", menu)
         act_quit.triggered.connect(self.quit)
-        for a in (self._act_bar, self._act_shot, self._act_frame, self._act_cu, act_meet, act_settings, act_quit):
+        for a in (self._act_bar, self._act_shot, self._act_frame, self._act_cu, act_meet):
+            menu.addAction(a)
+        menu.addMenu(self._tray_modes)
+        for a in (act_settings, act_quit):
             menu.addAction(a)
         menu.aboutToShow.connect(lambda: self._act_bar.setText("隱藏控制條" if self.bar.isVisible() else "顯示控制條"))
         self.tray.setContextMenu(menu)
@@ -281,7 +321,9 @@ class Controller:
 
     def start_hotkeys(self):
         from .hotkeys import GlobalHotkeys
-        binds = {"talk": self.s.hotkey_talk, "dismiss": self.s.hotkey_dismiss, "pin": self.s.hotkey_pin,
+        cue = self.cue_mode()
+        talk = self.s.hotkey_talk if (cue is None or cue.enabled) else ""
+        binds = {"talk": talk, "dismiss": self.s.hotkey_dismiss, "pin": self.s.hotkey_pin,
                  "more_transparent": self.s.hotkey_more_transparent,
                  "less_transparent": self.s.hotkey_less_transparent,
                  "toggle_bar": self.s.hotkey_toggle_bar, "toggle_shot": self.s.hotkey_toggle_shot}
@@ -291,8 +333,15 @@ class Controller:
             combo = (getattr(self.s, "hotkey_" + name, "") or "").strip()
             if combo:
                 binds[name] = combo
+        mode_binds, mode_holds = self.modes.hotkey_bindings()
+        for name, combo in mode_binds.items():
+            binds.setdefault(name, combo)
         try:
-            self.hotkeys = GlobalHotkeys(binds, self.bridge.action.emit)
+            self.hotkeys = GlobalHotkeys(binds, self.bridge.action.emit, ["talk"] + mode_holds)
+            bad = getattr(self.hotkeys.matcher, "bad", [])
+            if bad:
+                log.warning("這些熱鍵寫法不對，先不用：%s", bad)
+                self.bar.set_status(f"有 {len(bad)} 個熱鍵寫法不對，先不用（⚙ 裡改）")
             self.hotkeys.start()
         except Exception as e:
             log.exception("熱鍵啟動失敗")
@@ -711,6 +760,8 @@ class Controller:
         log.info("computer-use 模式：%s", "開" if on else "關")
 
     def on_action(self, name: str):
+        if self.modes.on_action(name):
+            return
         if name == "talk_down":
             if self.cu.state == "running":
                 self.bar.set_status("computer-use 動手中；要停請按 F9")
@@ -1062,7 +1113,7 @@ class Controller:
             BrainRequest("試框"), lambda k, d: self.bridge.brainEvent.emit(rid, k, d), cancel),
             daemon=True).start()
 
-    def open_settings(self):
+    def open_settings(self, tab: str = ""):
         from .audio import list_input_devices
         from .settings_dialog import SettingsDialog
         try:
@@ -1075,7 +1126,11 @@ class Controller:
         old_kb = list(self.s.kb_folders)
         old_summary = (self.s.kb_summary_enabled, self.s.brain)
         dlg = SettingsDialog(self.s, screens, mics)
+        if tab:
+            dlg.select_tab(tab)
         if dlg.exec():
+            self.s.sync_modes()
+            self.modes.apply_settings()
             self.skills, self.skill_problems = skill_mod.load_skills(extra=self.s.skill_dirs)
             self.bar.set_bar_transparency(self.s.bar_transparency)
             self.bar.set_shot_state(self.s.send_screenshot, self._hotkey_label(self.s.hotkey_toggle_shot))
@@ -1111,6 +1166,10 @@ class Controller:
     def quit(self):
         self.cu.stop("程式關閉")
         self.stop_summary()
+        try:
+            self.modes.shutdown()
+        except Exception:
+            pass
         try:
             self.meeting.stop_all()
             self.meeting.panel.hide_panel()

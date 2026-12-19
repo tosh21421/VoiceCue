@@ -86,7 +86,7 @@ def to_wav_bytes(audio: np.ndarray, rate: int = 16000) -> bytes:
 PROMPT_TERM_CHARS = 200     # 術語最多放幾個字（Whisper 的提示只看前面一小段，太長反而容易亂寫）
 
 
-def initial_prompt(hotwords: str, extra: str = "") -> str:
+def initial_prompt(hotwords: str, extra: str = "", language: str | None = "zh") -> str:
     """hotwords：你在設定裡填的專有名詞（排前面）；extra：自動從簡報抓的詞。"""
     seen, words, used = set(), [], 0
     for w in ((hotwords or "") + "," + (extra or "")).replace("，", ",").replace("、", ",").split(","):
@@ -98,7 +98,12 @@ def initial_prompt(hotwords: str, extra: str = "") -> str:
         seen.add(w.lower())
         words.append(w)
         used += len(w) + 2
-    base = "以下是繁體中文的簡報口述，請用繁體中文輸出，可能夾雜英文術語。"
+    if language not in (None, "", "zh", "auto"):
+        return f"Terms: {', '.join(words)}." if words else ""
+    if language in (None, "", "auto"):
+        base = "Speech may be Chinese, English or other languages. 中文請用繁體字。"
+    else:
+        base = "以下是繁體中文的簡報口述，請用繁體中文輸出，可能夾雜英文術語。"
     return base + (f"術語：{', '.join(words)}。" if words else "")
 
 
@@ -143,16 +148,19 @@ class LocalWhisper:
                 last_err = e
         raise RuntimeError(f"語音模型載入失敗：{last_err}")
 
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, language: str | None = "zh") -> str:
+        """language：zh（預設）、en、ja…；"auto" 或 None = 自動偵測（翻譯模式用）。"""
         with self._lock:
-            return self._transcribe(audio)
+            return self._transcribe(audio, language)
 
-    def _transcribe(self, audio: np.ndarray) -> str:
+    def _transcribe(self, audio: np.ndarray, language: str | None = "zh") -> str:
         self.load()
-        segments, _info = self.model.transcribe(
-            audio, language="zh", beam_size=5 if self.device == "cuda" else 1,
-            initial_prompt=initial_prompt(self.hotwords, self.deck_terms), vad_filter=False,
+        lang = None if language in (None, "", "auto") else language
+        segments, info = self.model.transcribe(
+            audio, language=lang, beam_size=5 if self.device == "cuda" else 1,
+            initial_prompt=initial_prompt(self.hotwords, self.deck_terms, lang), vad_filter=False,
             condition_on_previous_text=False)
+        self.last_language = getattr(info, "language", lang) or ""
         return "".join(s.text for s in segments).strip()
 
 
@@ -172,13 +180,16 @@ class GroqWhisper:
             raise RuntimeError("還沒輸入 Groq 金鑰（設定 → 語音轉文字）。")
         return self.note
 
-    def transcribe(self, audio: np.ndarray) -> str:
+    def transcribe(self, audio: np.ndarray, language: str | None = "zh") -> str:
         import urllib.error
         import urllib.request
         self.load()
         boundary = uuid.uuid4().hex
-        fields = {"model": "whisper-large-v3-turbo", "language": "zh",
-                  "prompt": initial_prompt(self.hotwords, self.deck_terms), "response_format": "json"}
+        lang = None if language in (None, "", "auto") else language
+        fields = {"model": "whisper-large-v3-turbo",
+                  "prompt": initial_prompt(self.hotwords, self.deck_terms, lang), "response_format": "json"}
+        if lang:
+            fields["language"] = lang
         body = io.BytesIO()
         for k, v in fields.items():
             body.write(f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n".encode("utf-8"))

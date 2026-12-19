@@ -33,6 +33,7 @@ QPushButton:disabled { color: rgba(255,255,255,90); background: rgba(255,255,255
 QPushButton#pin:checked { background: #e8251a; }
 QPushButton#custop { background: #e8251a; color: #ffffff; font-weight: 700; }
 QPushButton#meet:checked { background: #b62324; color: #ffffff; }
+QPushButton#modes:checked { background: #b62324; color: #ffffff; }
 QPushButton#shot { background: rgba(255,255,255,18); color: #c9d1d9; }
 QPushButton#shot:checked { background: #e8251a; color: #ffffff; }
 QSlider::groove:horizontal { height: 6px; background: rgba(255,255,255,50); border-radius: 3px; }
@@ -53,6 +54,7 @@ class ControlBar(QWidget):
     hideRequested = Signal()              # 把控制條藏起來
     cuStopRequested = Signal()            # computer-use 動手中按「停止」
     meetingRequested = Signal()           # 打開／關掉會議小抄
+    modesRequested = Signal(object)       # 按「模式」：送出按鈕位置（螢幕座標），主程式在那裡開選單
     moved = Signal(int, int)
     pathsDropped = Signal(list)           # 拖進來的檔案或資料夾（完整路徑）
 
@@ -124,6 +126,12 @@ class ControlBar(QWidget):
         self.btn_meet.setFocusPolicy(Qt.NoFocus)
         self.btn_meet.setToolTip("打開會議小抄：別人講話時列出專有名詞解釋、幫你想怎麼回答（只有你看得到）")
         row.addWidget(self.btn_meet)
+        self.btn_modes = QPushButton("模式")
+        self.btn_modes.setObjectName("modes")
+        self.btn_modes.setCheckable(True)
+        self.btn_modes.setFocusPolicy(Qt.NoFocus)
+        self.btn_modes.setToolTip("開／關自訂模式：翻譯、研討會，或你自己新增的模式")
+        row.addWidget(self.btn_modes)
         self.btn_test = QPushButton("試框")
         self.btn_test.setToolTip("在右上角秀一個示範框，看透明度合不合適")
         self.btn_settings = QPushButton("⚙")
@@ -157,6 +165,9 @@ class ControlBar(QWidget):
         self.btn_dismiss.clicked.connect(self.dismissRequested)
         self.btn_cu_stop.clicked.connect(self.cuStopRequested)
         self.btn_meet.clicked.connect(lambda: (self.btn_meet.setChecked(self._meeting_on), self.meetingRequested.emit()))
+        self.btn_modes.clicked.connect(lambda: (self.btn_modes.setChecked(bool(self._modes_running)),
+                                                self.modesRequested.emit(
+                                                    self.btn_modes.mapToGlobal(self.btn_modes.rect().bottomLeft()))))
         self._cu_enabled = False
         self._model_text, self._model_tip = "讀取中…", ""
         self.btn_pin.clicked.connect(lambda _checked=False: self.pinRequested.emit())
@@ -216,6 +227,17 @@ class ControlBar(QWidget):
         self._meeting_on = bool(listening)
         self.btn_meet.setChecked(self._meeting_on)
         self.btn_meet.setText("會議 ●" if self._meeting_on else "會議")
+
+    _modes_running: list = []
+
+    def set_modes_running(self, names: list) -> None:
+        """有模式正在聽時，「模式」鈕變紅色並顯示幾個。"""
+        self._modes_running = list(names)
+        n = len(self._modes_running)
+        self.btn_modes.setChecked(n > 0)
+        self.btn_modes.setText(f"模式 ●{n if n > 1 else ''}" if n else "模式")
+        self.btn_modes.setToolTip("正在聽：" + "、".join(self._modes_running) if n else
+                                  "開／關自訂模式：翻譯、研討會，或你自己新增的模式")
 
     def set_cu_running(self, on: bool) -> None:
         self.btn_cu_stop.setVisible(bool(on))

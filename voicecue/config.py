@@ -120,6 +120,10 @@ class Settings:
     meet_panel_geom: list = field(default_factory=list)
     hotkey_meet_answer: str = "ctrl+f8"         # 按一下開始錄別人的問題，再按一下提早停
     hotkey_meet_glossary: str = "ctrl+shift+f8" # 名詞小抄 開／關
+    # 自訂模式（1.2.0）：每個模式＝聽哪裡＋怎麼開關＋怎麼處理＋結果放哪；格式見 modes.py
+    modes: list = field(default_factory=list)       # 空的話第一次讀設定時放入三個內建模式
+    mode_panel_geom: dict = field(default_factory=dict)   # 模式 id → 小窗位置 [x, y, w, h]
+    mode_hide_from_share: bool = True               # 模式小窗在分享螢幕、錄影、截圖時看不到
     timeout_seconds: int = 18       # 保險絲：時間到還沒有字就顯示逾時
     cli_command: str = "claude"     # Claude Code 指令（找不到時可填完整路徑）
     cli_model: str = ""             # 空字串 = 用 Claude Code 自己的預設模型
@@ -157,8 +161,21 @@ class Settings:
         s.meet_quiet_seconds = min(10.0, max(1.0, float(s.meet_quiet_seconds or 3)))
         if not isinstance(s.meet_panel_geom, list):
             s.meet_panel_geom = []
+        if not isinstance(s.mode_panel_geom, dict):
+            s.mode_panel_geom = {}
+        s.sync_modes()
         s._path = path
         return s
+
+    def sync_modes(self) -> None:
+        """整理 modes，並讓內建「簡報補充」跟 hotkey_talk、mic_device 一致（那兩個欄位才是 F8 真正用的）。"""
+        from . import modes as M
+        ms = M.normalize(self.modes, self)
+        for m in ms:
+            if m.builtin == "cue":
+                m.hotkey = (self.hotkey_talk or "f8").strip().lower()
+                m.device = self.mic_device or ""
+        self.modes = [m.to_dict() for m in ms]
 
     def save(self, path: Path | None = None) -> None:
         path = Path(path or getattr(self, "_path", DEFAULT_PATH))
